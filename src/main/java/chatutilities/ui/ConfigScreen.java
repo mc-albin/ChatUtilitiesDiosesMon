@@ -15,7 +15,7 @@ import java.util.function.Function;
 /** Settings, independent from the main panel. Every change is saved immediately. */
 public class ConfigScreen extends ScaledScreen {
     public enum Tab {
-        ALERTS("Avisos"), SOUNDS("Sonidos"), SIZES("Tamaños"), THEME("Tema");
+        ALERTS("Avisos"), SOUNDS("Sonidos"), SIZES("Tamaños"), COMMANDS("Comandos"), THEME("Tema");
 
         final String label;
 
@@ -69,7 +69,7 @@ public class ConfigScreen extends ScaledScreen {
 
     @Override
     protected void initScaled() {
-        pw = Math.min(width - 16, 330);
+        pw = Math.min(width - 16, 390);
         ph = Math.min(height - 16, 260);
         px = (width - pw) / 2;
         py = (height - ph) / 2;
@@ -106,8 +106,9 @@ public class ConfigScreen extends ScaledScreen {
             slider(bx + half + 4, by, half, "En pantalla", 1, 5, 1, cfg.clanMaxShown,
                     v -> Integer.toString((int) v), v -> cfg.clanMaxShown = (int) v);
             by += 22;
-            button(bx, by, bw, "Visor del clan: " + (cfg.clanAttach ? "junto al chat" : "posición libre"),
+            button(bx, by, half, "Clan: " + (cfg.clanAttach ? "junto al chat" : "posición libre"),
                     () -> cfg.clanAttach = !cfg.clanAttach);
+            toggle(bx + half + 4, by, half, "Clan solo cabezas", c -> c.clanHeads, c -> c.clanHeads = !c.clanHeads);
             by += 22;
             slider(bx, by, half, "Avisos", 1, 20, 1, cfg.notificationSeconds,
                     v -> (int) v + " s", v -> cfg.notificationSeconds = (int) v);
@@ -116,6 +117,58 @@ public class ConfigScreen extends ScaledScreen {
             by += 22;
             toggle(bx, by, half, "Ocultar clan del chat", c -> c.hideClanInVanilla, c -> c.hideClanInVanilla = !c.hideClanInVanilla);
             toggle(bx + half + 4, by, half, "Ocultar chat MC", c -> c.hideVanillaChat, c -> c.hideVanillaChat = !c.hideVanillaChat);
+            by += 22;
+            toggle(bx, by, half, "Aviso de amistad", c -> c.friendNotice, c -> c.friendNotice = !c.friendNotice);
+        }
+        if (tab == Tab.COMMANDS) {
+            addDrawableChild(new UiButton(bx, by, bw, 18, "Dise\u00f1o: " + (cfg.panelLayout == 1 ? "Horizontal" : "Lateral"),
+                    UiButton.Style.NORMAL, () -> {
+                cfg.panelLayout = cfg.panelLayout == 1 ? 0 : 1;
+                save();
+            }).tooltip("Clic para cambiar a " + (cfg.panelLayout == 1 ? "Lateral" : "Horizontal")));
+            by += 22;
+            if (cfg.panelLayout == 0) {
+                int sideW = (bw - 4) / 2;
+                addDrawableChild(new UiButton(bx, by, sideW, 18, "Secciones: " + (cfg.panelSide == 1 ? "Derecha" : "Izquierda"),
+                        UiButton.Style.NORMAL, () -> {
+                    cfg.panelSide = cfg.panelSide == 1 ? 0 : 1;
+                    save();
+                }).tooltip("Clic para cambiar a " + (cfg.panelSide == 1 ? "Izquierda" : "Derecha")));
+                addDrawableChild(new UiButton(bx + sideW + 4, by, bw - sideW - 4, 18, "Comandos: " + (cfg.quickSide == 1 ? "Derecha" : "Izquierda"),
+                        UiButton.Style.NORMAL, () -> {
+                    cfg.quickSide = cfg.quickSide == 1 ? 0 : 1;
+                    save();
+                }).tooltip("Clic para cambiar a " + (cfg.quickSide == 1 ? "Izquierda" : "Derecha")));
+                by += 22;
+            }
+            by += 4;
+            labels.add(new Object[]{"Comandos r\u00e1pidos", bx, by, Theme.ACCENT});
+            by += 12;
+            chatutilities.core.commands.QuickCommand[] all = chatutilities.core.commands.QuickCommand.values();
+            // As many columns as needed to fit above the bottom buttons, whatever the window size.
+            int room = py + ph - 34 - by;
+            int cols = 2;
+            while (cols < 4 && ((all.length + cols - 1) / cols) * 21 > room) {
+                cols++;
+            }
+            int cw = (bw - 4 * (cols - 1)) / cols;
+            for (int i = 0; i < all.length; i++) {
+                chatutilities.core.commands.QuickCommand q = all[i];
+                int cx = bx + (i % cols) * (cw + 4);
+                int cy = by + (i / cols) * 21;
+                boolean missing = chatutilities.core.commands.ServerCommands.support(q.literal())
+                        == chatutilities.core.commands.ServerCommands.Support.NO;
+                boolean on = q.enabled();
+                UiButton b = addDrawableChild(new UiButton(cx, cy, cw, 18, missing ? q.label : q.label + ": " + (on ? "S\u00ed" : "No"),
+                        on && !missing ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
+                    q.setEnabled(!q.enabled());
+                    save();
+                }));
+                if (missing) {
+                    b.active = false;
+                    b.tooltip("Este servidor no tiene el comando");
+                }
+            }
         }
         if (tab == Tab.SOUNDS) {
             for (Notifier.Category cat : Notifier.Category.values()) {
@@ -200,7 +253,7 @@ public class ConfigScreen extends ScaledScreen {
                 }
             }
             previewY = by + 2;
-        } else {
+        } else if (tab == Tab.ALERTS || tab == Tab.SIZES) {
             int ay = py + ph - 52;
             addDrawableChild(new UiButton(bx, ay, half, 20, "Mover avisos", UiButton.Style.NORMAL,
                     () -> client.setScreen(new HudEditorScreen(this))));

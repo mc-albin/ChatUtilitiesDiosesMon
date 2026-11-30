@@ -43,7 +43,10 @@ public class ChatSection extends Section {
     public static final int ALLY_COLOR = 0xFF7DD3FC;
     static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
-    private static final int PEERS = 122;
+    private static final int PEERS = 144;
+    /** TP button of a Privados row: left edge from the list's left side, and width. */
+    private static final int TP_X = PEERS - 36;
+    private static final int TP_W = 20;
     private static final int ROW = 14;
     private static final int INPUT_H = 20;
     private static final String NO_RESULTS = "Sin resultados de búsqueda";
@@ -328,7 +331,7 @@ public class ChatSection extends Section {
         if (v == view) {
             return;
         }
-        menuName = null;
+        nameMenu.close();
         view = v;
         list().toBottom();
         bubbles.toBottom();
@@ -340,9 +343,41 @@ public class ChatSection extends Section {
         return Math.max(1, (h - 20) / ROW);
     }
 
+    /** One row of the Privados list: a title, an online friend, or a conversation. */
+    private record PeerRow(int kind, String name) {
+        static final int TITLE = 0;
+        static final int FRIEND = 1;
+        static final int PEER = 2;
+    }
+
+    /** Online friends first, so a message to them is one click away, then the conversations. */
+    private List<PeerRow> peerItems() {
+        List<PeerRow> rows = new java.util.ArrayList<>();
+        var snap = chatutilities.core.friends.FriendsService.snapshot();
+        List<String> online = new java.util.ArrayList<>();
+        if (snap != null) {
+            for (var f : snap.friends()) {
+                if (f.online()) {
+                    online.add(f.name());
+                }
+            }
+        }
+        if (!online.isEmpty()) {
+            rows.add(new PeerRow(PeerRow.TITLE, "Amigos en l\u00ednea \u00b7 " + online.size()));
+            for (String n : online) {
+                rows.add(new PeerRow(PeerRow.FRIEND, n));
+            }
+            rows.add(new PeerRow(PeerRow.TITLE, "Conversaciones"));
+        }
+        for (String p : ChatUtilitiesCore.LOG.peers()) {
+            rows.add(new PeerRow(PeerRow.PEER, p));
+        }
+        return rows;
+    }
+
     /** Opens the Raids tab (key pressed while a raid invitation is open, to accept it). */
     public void openRaids() {
-        menuName = null;
+        nameMenu.close();
         view = View.RAIDS;
     }
 
@@ -351,7 +386,7 @@ public class ChatSection extends Section {
         if (!ChatText.validName(name)) {
             return;
         }
-        menuName = null;
+        nameMenu.close();
         view = View.PRIVATE;
         target = name;
         pickerDraft = "";
@@ -370,13 +405,9 @@ public class ChatSection extends Section {
         screen.relayout();
     }
 
+    /** TPA, or cancel your request when one to this player is still waiting. */
     private void tpa(String name) {
-        if (!ServerCommands.usable("tpa")) {
-            status("El servidor no ofrece /tpa.", Theme.DANGER);
-            return;
-        }
-        ServerCommands.send("tpa " + name);
-        status("Solicitud de TP enviada a " + name + ".", Theme.SUCCESS);
+        chatutilities.ui.PlayerActions.tpOrCancel(name, this::status);
     }
 
     private void closePeer(String name) {
@@ -480,14 +511,14 @@ public class ChatSection extends Section {
                               Predicate<ChatEntry> rule, int mouseX, int mouseY) {
         List<ChatEntry> entries = filter(rev, channel, rule);
         list.setEmptyText(words().length > 0 ? NO_RESULTS : "");
-        boolean free = menuName == null;
+        boolean free = !nameMenu.isOpen();
         list.render(c, tr, filtered.get(view).key, entries, free ? mouseX : Integer.MIN_VALUE, free ? mouseY : Integer.MIN_VALUE);
     }
 
     private void renderPrivate(DrawContext c, int mouseX, int mouseY, long rev) {
         // Conversation list on the left, a thin gold line, bubbles on the right.
         c.fill(x + PEERS + 3, y, x + PEERS + 4, y + h, Theme.BORDER);
-        List<String> peers = ChatUtilitiesCore.LOG.peers();
+        List<PeerRow> peers = peerItems();
         int ry = y + 20;
         int visibleRows = peerRows();
         peerScroll = Math.max(0, Math.min(peerScroll, peers.size() - visibleRows));
@@ -501,10 +532,18 @@ public class ChatSection extends Section {
             Theme.round(c, x + PEERS + 1, trackY + pos, 2, thumb, 1, Theme.BORDER_STRONG);
         }
         for (int pi = peerScroll; pi < peers.size(); pi++) {
-            String p = peers.get(pi);
+            PeerRow row = peers.get(pi);
+            String p = row.name();
             if (ry + ROW > y + h) {
                 break;
             }
+            if (row.kind() == PeerRow.TITLE) {
+                c.drawText(tr, tr.trimToWidth(p, PEERS - 4), x + 3, ry + 4, Theme.DIM, false);
+                c.fill(x + 3, ry + ROW - 1, x + PEERS - 3, ry + ROW, Theme.BORDER);
+                ry += ROW;
+                continue;
+            }
+            boolean friend = row.kind() == PeerRow.FRIEND;
             boolean sel = p.equalsIgnoreCase(target);
             boolean hover = mouseX >= x && mouseX < x + PEERS && mouseY >= ry && mouseY < ry + ROW;
             if (sel || hover) {
@@ -515,17 +554,26 @@ public class ChatSection extends Section {
             }
             int unread = ChatUtilitiesCore.LOG.unreadPrivate(p);
             PlayerSkinDrawer.draw(c, PlayerHeads.get(p), x + 4, ry + 3, 8);
-            c.drawText(tr, tr.trimToWidth(p, PEERS - 52), x + 16, ry + 3,
-                    sel ? Theme.ACCENT : unread > 0 ? Theme.TEXT : Theme.DIM, false);
-            if (unread > 0) {
-                Theme.badge(c, tr, x + PEERS - 34, ry + 2, unread, MessageType.PRIVATE_IN.color);
+            int nameColor = sel ? Theme.ACCENT : friend || unread > 0 ? Theme.TEXT : Theme.DIM;
+            String shown = tr.trimToWidth(p, TP_X - 26 - (friend ? 8 : 0));
+            c.drawText(tr, shown, x + 16, ry + 3, nameColor, false);
+            if (friend) {
+                c.drawText(tr, "\u25cf", x + 18 + tr.getWidth(shown), ry + 3, Theme.SUCCESS, false);
             }
-            boolean onTp = hover && mouseX >= x + PEERS - 30 && mouseX < x + PEERS - 14;
-            boolean onX = hover && mouseX >= x + PEERS - 13;
-            Theme.box(c, x + PEERS - 30, ry + 2, 16, 10, 2, Theme.withAlpha(Theme.SUCCESS, onTp ? 0x60 : 0x22),
-                    Theme.withAlpha(Theme.SUCCESS, onTp ? 0xCC : 0x70));
-            c.drawText(tr, "TP", x + PEERS - 27, ry + 3, onTp ? Theme.BRIGHT : Theme.MUTED, false);
-            c.drawText(tr, "✕", x + PEERS - 10, ry + 3, onX ? Theme.DANGER : Theme.FAINT, false);
+            if (unread > 0) {
+                Theme.badge(c, tr, x + TP_X - 4, ry + 2, unread, MessageType.PRIVATE_IN.color);
+            }
+            int tpRight = TP_X;
+            boolean onTp = hover && mouseX >= x + tpRight && mouseX < x + tpRight + TP_W;
+            // Red while your TP request to this player is waiting: a click cancels it.
+            int tpColor = chatutilities.ui.PlayerActions.openTp(p) != null ? Theme.DANGER : Theme.SUCCESS;
+            Theme.box(c, x + tpRight, ry + 1, TP_W, 12, 2, Theme.withAlpha(tpColor, onTp ? 0x60 : 0x22),
+                    Theme.withAlpha(tpColor, onTp ? 0xCC : 0x70));
+            c.drawText(tr, "TP", x + tpRight + (TP_W - tr.getWidth("TP")) / 2 + 1, ry + 3, onTp ? Theme.BRIGHT : Theme.MUTED, false);
+            if (!friend) {
+                boolean onX = hover && mouseX >= x + PEERS - 14;
+                c.drawText(tr, "\u2715", x + PEERS - 7 - tr.getWidth("\u2715") / 2, ry + 3, onX ? Theme.DANGER : Theme.FAINT, false);
+            }
             ry += ROW;
         }
         if (target.isEmpty()) {
@@ -541,86 +589,37 @@ public class ChatSection extends Section {
 
     // ---- player name menu (right click on a name) ----
 
-    private static final int MENU_W = 136;
-    private static final int MENU_H = 66;
-    private static final int MENU_BTN_H = 16;
-    private static final String[] MENU_LABELS = {"TP", "Pagar", "Privado", "Invitar raid"};
-    /** Player whose menu is open, or null. */
-    private String menuName;
-    private int menuX;
-    private int menuY;
-
-    private void openMenu(String name, double mx, double my) {
-        menuName = name;
-        menuX = (int) Math.max(x, Math.min(mx + 2, x + w - MENU_W));
-        menuY = (int) Math.max(y, Math.min(my + 2, y + h - MENU_H));
-    }
-
-    private int menuButtonAt(double mx, double my) {
-        int bw = (MENU_W - 16) / 2;
-        for (int i = 0; i < MENU_LABELS.length; i++) {
-            int bx = menuX + 6 + (i % 2) * (bw + 4);
-            int by = menuY + 24 + (i / 2) * (MENU_BTN_H + 4);
-            if (mx >= bx && mx < bx + bw && my >= by && my < by + MENU_BTN_H) {
-                return i;
+    /** Same menu as the other sections, but the raid invite also updates the Raids feed. */
+    @Override
+    public chatutilities.ui.widget.NameMenu.Host menuHost() {
+        chatutilities.ui.widget.NameMenu.Host base = super.menuHost();
+        return new chatutilities.ui.widget.NameMenu.Host() {
+            @Override
+            public void status(String text, int color) {
+                base.status(text, color);
             }
-        }
-        return -1;
-    }
 
-    private static int menuColor(int i) {
-        return switch (i) {
-            case 0 -> Theme.SUCCESS;
-            case 1 -> Theme.GOLD;
-            case 2 -> MessageType.PRIVATE_IN.color;
-            default -> Theme.WARN;
-        };
-    }
-
-    private void renderMenu(DrawContext c, int mouseX, int mouseY) {
-        c.getMatrices().push();
-        c.getMatrices().translate(0, 0, 400);
-        Theme.round(c, menuX + 1, menuY + 2, MENU_W, MENU_H, Theme.R_PANEL, Theme.withAlpha(0, 0x50));
-        Theme.box(c, menuX, menuY, MENU_W, MENU_H, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, 0xF4),
-                Theme.withAlpha(Theme.ACCENT, 0xA0));
-        PlayerSkinDrawer.draw(c, PlayerHeads.get(menuName), menuX + 7, menuY + 6, 12);
-        c.drawText(tr, tr.trimToWidth(menuName, MENU_W - 40), menuX + 24, menuY + 8, Theme.TEXT, false);
-        boolean onClose = mouseX >= menuX + MENU_W - 16 && mouseX < menuX + MENU_W && mouseY >= menuY && mouseY < menuY + 20;
-        c.drawText(tr, "✕", menuX + MENU_W - 12, menuY + 7, onClose ? Theme.DANGER : Theme.FAINT, false);
-        c.fill(menuX + 6, menuY + 21, menuX + MENU_W - 6, menuY + 22, Theme.BORDER);
-        int hover = menuButtonAt(mouseX, mouseY);
-        int bw = (MENU_W - 16) / 2;
-        for (int i = 0; i < MENU_LABELS.length; i++) {
-            int bx = menuX + 6 + (i % 2) * (bw + 4);
-            int by = menuY + 24 + (i / 2) * (MENU_BTN_H + 4);
-            int accent = menuColor(i);
-            boolean on = hover == i;
-            Theme.box(c, bx, by, bw, MENU_BTN_H, Theme.R_SMALL, Theme.withAlpha(accent, on ? 0x60 : 0x1C),
-                    Theme.withAlpha(accent, on ? 0xCC : 0x60));
-            String label = MENU_LABELS[i];
-            c.drawText(tr, label, bx + (bw - tr.getWidth(label)) / 2, by + 4, on ? Theme.BRIGHT : Theme.MUTED, false);
-        }
-        c.getMatrices().pop();
-    }
-
-    /** Runs the menu option: TP request, Pagos with the name filled in, private chat or raid invite. */
-    private void menuAction(int i, String name) {
-        menuName = null;
-        switch (i) {
-            case 0 -> tpa(name);
-            case 1 -> screen.openPay(name);
-            case 2 -> {
-                openPrivate(name);
+            @Override
+            public void openPrivate(String name) {
+                ChatSection.this.openPrivate(name);
                 screen.relayout();
             }
-            default -> raids.invite(name);
-        }
+
+            @Override
+            public void openPay(String name) {
+                base.openPay(name);
+            }
+
+            @Override
+            public void raidInvite(String name) {
+                raids.invite(name);
+            }
+        };
     }
 
     @Override
     public void renderOverlay(DrawContext c, int mouseX, int mouseY, float delta) {
-        if (menuName != null) {
-            renderMenu(c, mouseX, mouseY);
+        if (nameMenu.isOpen()) {
             return;
         }
         if (view == View.RAIDS) {
@@ -634,22 +633,6 @@ public class ChatSection extends Section {
 
     @Override
     public boolean overlayClicked(double mx, double my, int button) {
-        if (menuName != null) {
-            String name = menuName;
-            boolean inside = mx >= menuX && mx < menuX + MENU_W && my >= menuY && my < menuY + MENU_H;
-            if (!inside) {
-                // A click outside closes the menu and still goes through (right click on another name).
-                menuName = null;
-                return false;
-            }
-            int i = button == 0 ? menuButtonAt(mx, my) : -1;
-            if (i >= 0) {
-                menuAction(i, name);
-            } else if (button == 0 && mx >= menuX + MENU_W - 16 && my < menuY + 20) {
-                menuName = null;
-            }
-            return true;
-        }
         if (view == View.RAIDS) {
             return raids.picker().mouseClicked(mx, my);
         }
@@ -659,7 +642,7 @@ public class ChatSection extends Section {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (view == View.RAIDS) {
-            return raids.mouseClicked(mx, my);
+            return raids.mouseClicked(mx, my, button);
         }
         if (view == View.PRIVATE ? bubbles.clickJump(mx, my) : list().clickJump(mx, my)) {
             return true;
@@ -667,7 +650,7 @@ public class ChatSection extends Section {
         if (button == 1 && view != View.PRIVATE) {
             ChatEntry e = list().nameAt(mx, my);
             if (e != null && ChatText.validName(e.sender()) && !e.sender().equalsIgnoreCase(ChatUtilitiesCore.self())) {
-                openMenu(e.sender(), mx, my);
+                openNameMenu(e.sender(), mx, my);
                 return true;
             }
             return false;
@@ -681,14 +664,18 @@ public class ChatSection extends Section {
             return false;
         }
         int index = row + peerScroll;
-        List<String> peers = ChatUtilitiesCore.LOG.peers();
-        if (index < 0 || index >= peers.size()) {
+        List<PeerRow> peers = peerItems();
+        if (index < 0 || index >= peers.size() || peers.get(index).kind() == PeerRow.TITLE) {
             return false;
         }
-        String name = peers.get(index);
-        if (mx >= x + PEERS - 13) {
+        boolean friend = peers.get(index).kind() == PeerRow.FRIEND;
+        String name = peers.get(index).name();
+        int tpRight = TP_X;
+        if (button == 1) {
+            openNameMenu(name, mx, my);
+        } else if (!friend && mx >= x + PEERS - 14) {
             closePeer(name);
-        } else if (mx >= x + PEERS - 30 && mx < x + PEERS - 14) {
+        } else if (mx >= x + tpRight && mx < x + tpRight + TP_W) {
             tpa(name);
         } else {
             choose(name);
@@ -703,7 +690,7 @@ public class ChatSection extends Section {
         }
         if (view == View.PRIVATE) {
             if (mx >= x && mx < x + PEERS + 4 && my >= y + 20 && my < y + h) {
-                int max = Math.max(0, ChatUtilitiesCore.LOG.peers().size() - peerRows());
+                int max = Math.max(0, peerItems().size() - peerRows());
                 peerScroll = Math.max(0, Math.min(max, peerScroll - (int) Math.signum(amount) * 2));
                 return true;
             }
@@ -714,10 +701,6 @@ public class ChatSection extends Section {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
-        if (menuName != null && key == GLFW.GLFW_KEY_ESCAPE) {
-            menuName = null;
-            return true;
-        }
         if (picker != null && picker.keyPressed(key)) {
             return true;
         }

@@ -54,6 +54,11 @@ public abstract class Section {
         return 0;
     }
 
+    /** Small pill after the header title, such as "BETA"; empty for none. */
+    public String headerTag() {
+        return "";
+    }
+
     /** Text next to the icon in the panel header. */
     public String header() {
         return title();
@@ -118,6 +123,43 @@ public abstract class Section {
         return 0;
     }
 
+    /** Right-click menu on player names; drawn and clicked by the panel above everything else. */
+    protected final chatutilities.ui.widget.NameMenu nameMenu = new chatutilities.ui.widget.NameMenu();
+
+    public chatutilities.ui.widget.NameMenu nameMenu() {
+        return nameMenu;
+    }
+
+    /** What the name menu does in this section; Chat overrides the raid invite. */
+    public chatutilities.ui.widget.NameMenu.Host menuHost() {
+        return new chatutilities.ui.widget.NameMenu.Host() {
+            @Override
+            public void status(String text, int color) {
+                Section.this.status(text, color);
+            }
+
+            @Override
+            public void openPrivate(String name) {
+                screen.openPrivate(name);
+            }
+
+            @Override
+            public void openPay(String name) {
+                screen.openPay(name);
+            }
+
+            @Override
+            public void raidInvite(String name) {
+                chatutilities.ui.PlayerActions.raidInvite(name, Section.this::status);
+            }
+        };
+    }
+
+    /** Right click on a player name inside this section. */
+    protected void openNameMenu(String name, double mx, double my) {
+        nameMenu.open(name, mx, my, x, y, w, h);
+    }
+
     protected <T extends Element & Drawable & Selectable> T add(T widget) {
         return screen.addChild(widget);
     }
@@ -147,5 +189,18 @@ public abstract class Section {
 
     protected void heading(DrawContext c, String text, int hx, int hy) {
         c.drawText(tr, text, hx, hy, Theme.ACCENT, false);
+    }
+
+    /** Height of the title strip of a {@link #column} card. */
+    protected static final int COLUMN_HEAD = 20;
+
+    /** Card that holds one column of a section: soft plate, title on top, thin line under it. */
+    protected void column(DrawContext c, int cx, int cy, int cw, int ch, String title, String note) {
+        Theme.box(c, cx, cy, cw, ch, Theme.R_CARD, Theme.CARD, Theme.BORDER);
+        c.drawText(tr, title, cx + 8, cy + 7, Theme.ACCENT, false);
+        if (note != null && !note.isEmpty()) {
+            c.drawText(tr, note, cx + cw - 8 - tr.getWidth(note), cy + 7, Theme.MUTED, false);
+        }
+        c.fill(cx + 6, cy + COLUMN_HEAD, cx + cw - 6, cy + COLUMN_HEAD + 1, Theme.BORDER);
     }
 }

@@ -49,3 +49,29 @@ jar {
 remapJar {
     archiveFileName = "ChatUtilitiesDiosesMon.jar"
 }
+
+// Friends server address: read from friends.local (kept out of git) and stored scrambled in the jar
+// as chatutilitiesdiosesmon/fs.bin, so it is not in the public source nor in plain text in the jar.
+def friendsOut = layout.buildDirectory.dir("generated/friends")
+tasks.register("friendsAddress") {
+    def src = file("friends.local")
+    inputs.files(fileTree(dir: projectDir, include: "friends.local"))
+    outputs.dir(friendsOut)
+    doLast {
+        def out = new File(friendsOut.get().asFile, "chatutilitiesdiosesmon/fs.bin")
+        out.parentFile.mkdirs()
+        if (!src.exists()) {
+            out.delete()
+            return
+        }
+        byte[] plain = src.getText("UTF-8").trim().getBytes("UTF-8")
+        byte[] key = java.security.MessageDigest.getInstance("SHA-256").digest("cu-diosesmon-amigos-v1".getBytes("UTF-8"))
+        byte[] enc = new byte[plain.length]
+        for (int i = 0; i < plain.length; i++) {
+            enc[i] = (byte) ((plain[i] ^ key[i % key.length] ^ (i * 31)) & 0xFF)
+        }
+        out.bytes = enc
+    }
+}
+sourceSets.main.resources.srcDir(friendsOut)
+processResources.dependsOn("friendsAddress")

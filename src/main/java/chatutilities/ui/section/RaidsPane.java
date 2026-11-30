@@ -149,13 +149,9 @@ final class RaidsPane {
         owner.status("Invitación de raid enviada a " + name + ".", Theme.SUCCESS);
     }
 
+    /** TPA, or "Cancel" while your request to that player is still waiting. */
     private void tpa(String name) {
-        if (!ServerCommands.usable("tpa")) {
-            owner.status("El servidor no ofrece /tpa.", Theme.DANGER);
-            return;
-        }
-        ServerCommands.send("tpa " + name);
-        owner.status("TPA enviado a " + name + ".", Theme.SUCCESS);
+        chatutilities.ui.PlayerActions.tpOrCancel(name, owner::status);
     }
 
     private void accept() {
@@ -240,7 +236,7 @@ final class RaidsPane {
 
     /** Row positions of the last frame: {post index, top, height}, used for clicks. */
     private final List<int[]> rowRects = new ArrayList<>();
-    private static final int BTN_W = 30;
+    private static final int BTN_W = 36;
 
     /** Wrapped message of a post; the whole text is shown, never cut. */
     private List<net.minecraft.text.OrderedText> bodyLines(Post p) {
@@ -253,16 +249,70 @@ final class RaidsPane {
         return rowY + (rowH - (BTN_H * 2 + 3)) / 2;
     }
 
+    /** Friends' raid cards of the last frame: {top} and the friend, used for clicks. */
+    private final List<Object[]> friendCards = new ArrayList<>();
+    private static final int FRIEND_CARD = 22;
+
+    /** Raids that your friends with the mod are leading right now, newest data from the friends server. */
+    private static List<chatutilities.core.friends.FriendsService.Friend> friendRaids() {
+        var snap = chatutilities.core.friends.FriendsService.snapshot();
+        List<chatutilities.core.friends.FriendsService.Friend> out = new ArrayList<>();
+        if (snap != null) {
+            for (var f : snap.friends()) {
+                if (f.online() && f.raid() != null) {
+                    out.add(f);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Gold cards on top of the feed: a friend's raid with a Unirme button. Returns the height used. */
+    private int renderFriendRaids(DrawContext c, int mouseX, int mouseY) {
+        friendCards.clear();
+        int y = fy;
+        for (var f : friendRaids()) {
+            if (y + FRIEND_CARD > fy + fh / 2) {
+                break;
+            }
+            boolean hover = mouseX >= fx && mouseX < fx + fw && mouseY >= y && mouseY < y + FRIEND_CARD;
+            Theme.box(c, fx, y, fw, FRIEND_CARD - 2, Theme.R_SMALL, Theme.withAlpha(Theme.GOLD, hover ? 0x30 : 0x1C),
+                    Theme.withAlpha(Theme.GOLD, 0x80));
+            PlayerSkinDrawer.draw(c, PlayerHeads.get(f.name()), fx + 5, y + 3, 14);
+            String title = "\u2665 " + f.name();
+            c.drawText(tr, title, fx + 24, y + 2, Theme.SUCCESS, false);
+            int btnLeft = fx + fw - 6 - 48;
+            c.drawText(tr, tr.trimToWidth(f.raid().label(), Math.max(0, btnLeft - fx - 30)), fx + 24, y + 11, Theme.GOLD, false);
+            if (f.raid().joinable()) {
+                drawMini(c, btnLeft, y + (FRIEND_CARD - 2 - BTN_H) / 2, 48, "Unirme", Theme.GOLD, mouseX, mouseY, true);
+            } else {
+                String full = "Llena";
+                c.drawText(tr, full, btnLeft + (48 - tr.getWidth(full)) / 2, y + 6, Theme.FAINT, false);
+            }
+            friendCards.add(new Object[]{y, f});
+            y += FRIEND_CARD;
+        }
+        if (y > fy) {
+            c.fill(fx + 4, y + 1, fx + fw - 4, y + 2, Theme.BORDER);
+            y += 4;
+        }
+        return y - fy;
+    }
+
+    private int feedTop = 0;
+
     private void renderFeed(DrawContext c, int mouseX, int mouseY) {
         rowRects.clear();
+        int used = renderFriendRaids(c, mouseX, mouseY);
+        feedTop = fy + used;
         List<Post> list = posts();
         if (list.isEmpty()) {
             return;
         }
         scroll = Math.max(0, Math.min(scroll, list.size() - 1));
         long now = System.currentTimeMillis();
-        Theme.scissor(c, fx, fy, fx + fw, fy + fh);
-        int ry = fy;
+        Theme.scissor(c, fx, feedTop, fx + fw, fy + fh);
+        int ry = feedTop;
         for (int i = scroll; i < list.size() && ry < fy + fh; i++) {
             Post p = list.get(i);
             List<net.minecraft.text.OrderedText> lines = bodyLines(p);
@@ -294,7 +344,10 @@ final class RaidsPane {
                 ly += 10;
             }
             int by = buttonsTop(ry, rh);
-            drawMini(c, btnLeft, by, BTN_W, "TPA", Theme.SUCCESS, mouseX, mouseY, true);
+            // TPA turns into Cancel until the request expires, is answered or is cancelled.
+            boolean waiting = chatutilities.ui.PlayerActions.openTp(name) != null;
+            drawMini(c, btnLeft, by, BTN_W, waiting ? "Cancel" : "TPA", waiting ? Theme.DANGER : Theme.SUCCESS,
+                    mouseX, mouseY, true);
             drawMini(c, btnLeft, by + BTN_H + 3, BTN_W, "MSG", Theme.INFO, mouseX, mouseY, true);
             rowRects.add(new int[]{i, ry, rh});
             ry += rh;
@@ -382,7 +435,10 @@ final class RaidsPane {
                     break;
                 }
                 PlayerSkinDrawer.draw(c, PlayerHeads.get(r), sx + 8, cy + 2, 8);
-                c.drawText(tr, tr.trimToWidth(r, SIDE - 64), sx + 20, cy + 2, Theme.TEXT, false);
+                // Friends who asked through the friends server: green with a heart.
+                boolean friend = RaidParty.isFriendRequest(r);
+                c.drawText(tr, tr.trimToWidth(friend ? "♥ " + r : r, SIDE - 64), sx + 20, cy + 2,
+                        friend ? Theme.SUCCESS : Theme.TEXT, false);
                 drawMini(c, sx + SIDE - 6 - 40, cy, 40, "Invitar", Theme.INFO, mouseX, mouseY, true);
                 cy += 13;
             }
@@ -395,7 +451,27 @@ final class RaidsPane {
 
     // ---- input ----
 
-    boolean mouseClicked(double mx, double my) {
+    boolean mouseClicked(double mx, double my, int button) {
+        for (Object[] card : friendCards) {
+            int top = (int) card[0];
+            var f = (chatutilities.core.friends.FriendsService.Friend) card[1];
+            if (mx < fx || mx >= fx + fw || my < top || my >= top + FRIEND_CARD - 2) {
+                continue;
+            }
+            if (button == 1) {
+                owner.openNameMenu(f.name(), mx, my);
+                return true;
+            }
+            int btnLeft = fx + fw - 6 - 48;
+            if (button == 0 && mx >= btnLeft && f.raid().joinable()
+                    && chatutilities.core.friends.FriendsService.join(f.code())) {
+                owner.status("Pidiendo unirte a la raid de " + f.name() + "\u2026", Theme.SUCCESS);
+            }
+            return true;
+        }
+        if (my < feedTop) {
+            return false;
+        }
         List<Post> list = posts();
         if (mx >= fx && mx < fx + fw && my >= fy && my < fy + fh) {
             for (int[] r : rowRects) {
@@ -403,6 +479,10 @@ final class RaidsPane {
                     continue;
                 }
                 String name = list.get(r[0]).entry().sender();
+                if (button == 1) {
+                    owner.openNameMenu(name, mx, my);
+                    return true;
+                }
                 int btnLeft = fx + fw - 6 - BTN_W;
                 if (mx >= btnLeft && mx < btnLeft + BTN_W) {
                     int by = buttonsTop(r[1], r[2]);
@@ -425,12 +505,14 @@ final class RaidsPane {
             }
             return false;
         }
-        return requestClicked(mx, my);
+        return requestClicked(mx, my, button);
     }
 
     /** Re-walks the side layout to find a click on a join request's "Invitar". */
-    private boolean requestClicked(double mx, double my) {
-        if (mx < sx + SIDE - 46 || mx >= sx + SIDE - 6) {
+    private boolean requestClicked(double mx, double my, int button) {
+        boolean onInvite = mx >= sx + SIDE - 46 && mx < sx + SIDE - 6;
+        boolean onName = button == 1 && mx >= sx && mx < sx + SIDE - 46;
+        if (!onInvite && !onName) {
             return false;
         }
         String self = ChatUtilitiesCore.self();
@@ -463,7 +545,11 @@ final class RaidsPane {
                 break;
             }
             if (my >= cy && my < cy + BTN_H) {
-                invite(r);
+                if (onName) {
+                    owner.openNameMenu(r, mx, my);
+                } else if (button == 0) {
+                    invite(r);
+                }
                 return true;
             }
             cy += 13;

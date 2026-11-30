@@ -84,6 +84,11 @@ public final class HudOverlay {
         return rect(cfg.tpX, cfg.tpY, tpBoxW(), tpBoxH(), sw, sh);
     }
 
+    public static int[] friendRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.frX, cfg.frY, toastBoxW(), toastBoxH(), sw, sh);
+    }
+
     public static int[] msgRect(int sw, int sh) {
         ModConfig cfg = ModConfig.get();
         return rect(cfg.msgX, cfg.msgY, toastBoxW(), toastBoxH(), sw, sh);
@@ -191,7 +196,11 @@ public final class HudOverlay {
             return;
         }
         if (cfg.clanViewer) {
-            drawClanViewer(c, mc.textRenderer, sw, sh, false);
+            if (cfg.clanHeads) {
+                drawClanHeads(c, mc.textRenderer, sw, sh, false);
+            } else {
+                drawClanViewer(c, mc.textRenderer, sw, sh, false);
+            }
         }
         renderQuick(c);
         renderWelcome(c, mc.textRenderer);
@@ -237,6 +246,19 @@ public final class HudOverlay {
                 drawSlideToast(c, mc.textRenderer, r[0], r[1], msg.type().color, title, msg.body(), msg.sender(),
                         now - ChatUtilitiesCore.lastMessageNoticeAt, window);
             }
+        }
+
+        // Friend request or "new PC" alert of the friends system.
+        long frAt = chatutilities.core.friends.FriendsService.lastIncomingAt();
+        long frWindow = window + 4_000L;
+        if (cfg.friendNotice && frAt > 0 && now - frAt < frWindow) {
+            int[] r = friendRect(sw, sh);
+            String who = chatutilities.core.friends.FriendsService.lastIncomingName();
+            String key = panelKey == null ? "" : " \u00b7 Pulsa " + panelKey.getBoundKeyLocalizedText().getString();
+            String title = who.isEmpty() ? "AMIGOS \u00b7 AVISO" : "SOLICITUD DE AMISTAD";
+            String line = (who.isEmpty() ? "Tu cuenta entr\u00f3 desde otro equipo" : who + " quiere ser tu amigo") + key;
+            drawSlideToast(c, mc.textRenderer, r[0], r[1], toastW(), toastScale(), who.isEmpty() ? Theme.WARN : FRIEND_COLOR,
+                    title, line, who, now - frAt, frWindow);
         }
 
         int pendingCount = ChatUtilitiesCore.LOG.unreadPrivate();
@@ -506,8 +528,80 @@ public final class HudOverlay {
         }
     }
 
+    // ---- clan viewer, "only heads" mode ----
+
+    public static final int FRIEND_COLOR = 0xFFF472B6;
+    /** Sender -> {unread count, 1 if allied clan}, in order of arrival. */
+    private static final java.util.LinkedHashMap<String, int[]> clanHeads = new java.util.LinkedHashMap<>();
+    private static long clanHeadsLast;
+    private static final int HEAD = 14;
+
+    private static void updateClanHeads(long now) {
+        for (ChatEntry e : ChatUtilitiesCore.LOG.tail(ChatLog.Channel.CLAN, 20)) {
+            boolean mine = e.fromMe() || e.sender().equalsIgnoreCase(ChatUtilitiesCore.self());
+            if (!mine && e.time() >= clanSince && now - e.time() < 30_000L && clanSeen.add(e)) {
+                boolean ally = ChatLog.isAlly(e);
+                clanHeads.computeIfAbsent(e.sender(), k -> new int[]{0, ally ? 1 : 0})[0]++;
+                clanHeadsLast = now;
+            }
+        }
+        clanSeen.removeIf(e -> now - e.time() > 120_000L);
+        // Gone once read in the panel, or a while after the last message.
+        long hold = Math.max(15_000L, ModConfig.get().notificationSeconds * 3_000L);
+        boolean read = ChatUtilitiesCore.LOG.unreadClan() + ChatUtilitiesCore.LOG.unreadAlly() == 0;
+        if (read || now - clanHeadsLast > hold) {
+            clanHeads.clear();
+        }
+    }
+
+    /**
+     * Clan viewer without the messages: one head per player who wrote, with a count of how many
+     * messages you have not read yet; allied clans get a blue frame.
+     */
+    public static void drawClanHeads(DrawContext c, TextRenderer tr, int sw, int sh, boolean preview) {
+        float scale = clanScale();
+        int size = Math.round(HEAD * scale);
+        int gap = Math.max(3, Math.round(5 * scale));
+        int[] r = clanRect(sw, sh);
+        int y = r[1] + clanHeight() - size - 2;
+        java.util.List<java.util.Map.Entry<String, int[]>> list = new ArrayList<>();
+        float alpha = 1f;
+        if (preview) {
+            String self = ChatUtilitiesCore.self();
+            list.add(java.util.Map.entry(self.isEmpty() ? "Steve" : self, new int[]{3, 0}));
+            list.add(java.util.Map.entry("Alex", new int[]{1, 1}));
+        } else {
+            long now = System.currentTimeMillis();
+            updateClanHeads(now);
+            list.addAll(clanHeads.entrySet());
+            long hold = Math.max(15_000L, ModConfig.get().notificationSeconds * 3_000L);
+            alpha = Math.max(0f, Math.min(1f, (hold - (now - clanHeadsLast)) / 600f));
+        }
+        if (list.isEmpty() || alpha <= 0f) {
+            return;
+        }
+        int a = Math.round(alpha * 255);
+        int x = r[0] + 2;
+        int w = list.size() * (size + gap) + 4;
+        Theme.round(c, x - 3, y - 3, w, size + 6, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, (int) (a * 0.7f)));
+        for (var e : list) {
+            int color = e.getValue()[1] == 1 ? ALLY_COLOR : MessageType.CLAN.color;
+            Theme.outline(c, x - 1, y - 1, size + 2, size + 2, 2, Theme.withAlpha(color, a));
+            if (alpha < 1f) {
+                c.setShaderColor(1f, 1f, 1f, alpha);
+            }
+            PlayerSkinDrawer.draw(c, skinOf(e.getKey()), x, y, size);
+            c.setShaderColor(1f, 1f, 1f, 1f);
+            if (a > 60) {
+                Theme.badge(c, tr, x + size + 3, y - 4, e.getValue()[0], color);
+            }
+            x += size + gap;
+        }
+    }
+
     /** Forget queued clan messages (disconnect). */
     public static void resetClanFeed() {
+        clanHeads.clear();
         clanShown.clear();
         clanWaiting.clear();
         clanSeen.clear();

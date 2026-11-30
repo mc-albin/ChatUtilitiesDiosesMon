@@ -41,6 +41,12 @@ public final class ModConfig {
     public boolean clanAttach = true;
     public float clanX = 0f;
     public float clanY = 0.5f;
+    /** Clan viewer shows only the heads of who wrote, with how many unread messages each. */
+    public boolean clanHeads = false;
+    /** Friend request / "new PC" notice and its position. */
+    public boolean friendNotice = true;
+    public float frX = 0.99f;
+    public float frY = 0.5f;
     /** Notification tones (Notifier.Tone names) and volumes 0..100. */
     public String soundTp = "BELL";
     public String soundPrivate = "PLING";
@@ -83,6 +89,20 @@ public final class ModConfig {
     public int customBase = 0x06121F;
     /** True once the user has picked custom colours (otherwise they start from the active theme). */
     public boolean customSet = false;
+    /** Friends and friends' raids through the friends server. */
+    public boolean friendsEnabled = true;
+    /** Your friends see the raid you lead, with a Unirme button. */
+    public boolean shareRaid = true;
+    /** Friends server address; empty = the built-in one. */
+    public String friendsServer = "";
+    /** Panel layout: 0 side bar on the right, 1 quick commands on top and sections at the bottom. */
+    public int panelLayout = 0;
+    /** Lateral layout: side of the section dock, 0 left, 1 right. */
+    public int panelSide = 0;
+    /** Lateral layout: side of the quick command dock, 0 left, 1 right. */
+    public int quickSide = 0;
+    /** Quick commands turned off by the player (QuickCommand ids). */
+    public java.util.List<String> quickOff = new java.util.ArrayList<>();
 
     public static ModConfig get() {
         return instance;
@@ -130,6 +150,8 @@ public final class ModConfig {
         pendY = d.pendY;
         clanX = d.clanX;
         clanY = d.clanY;
+        frX = d.frX;
+        frY = d.frY;
     }
 
     public void sanitize() {
@@ -141,6 +163,8 @@ public final class ModConfig {
         pendY = clamp01(pendY);
         clanX = clamp01(clanX);
         clanY = clamp01(clanY);
+        frX = clamp01(frX);
+        frY = clamp01(frY);
         clanViewerLines = Math.max(2, Math.min(12, clanViewerLines));
         volumeTp = Math.max(0, Math.min(100, volumeTp));
         volumePrivate = Math.max(0, Math.min(100, volumePrivate));
@@ -163,6 +187,15 @@ public final class ModConfig {
         // The gold theme was removed: old configs that still name it get the default theme.
         if (theme == null || theme.isBlank() || theme.equalsIgnoreCase("DORADO")) {
             theme = "OCEANO";
+        }
+        if (friendsServer == null) {
+            friendsServer = "";
+        }
+        panelLayout = Math.max(0, Math.min(1, panelLayout));
+        panelSide = Math.max(0, Math.min(1, panelSide));
+        quickSide = Math.max(0, Math.min(1, quickSide));
+        if (quickOff == null) {
+            quickOff = new java.util.ArrayList<>();
         }
         customAccent &= 0xFFFFFF;
         customBase &= 0xFFFFFF;

@@ -15,7 +15,8 @@ public class HudEditorScreen extends Screen {
     private static final int MSG = 1;
     private static final int CLAN = 2;
     private static final int PEND = 3;
-    private static final int COUNT = 4;
+    private static final int FRIEND = 4;
+    private static final int COUNT = 5;
     /** Unread count shown on the pending-pill preview. */
     private static final int PREVIEW_COUNT = 2;
     private static final int HANDLE = 7;
@@ -36,6 +37,7 @@ public class HudEditorScreen extends Screen {
             case TP -> HudOverlay.tpRect(width, height);
             case MSG -> HudOverlay.msgRect(width, height);
             case PEND -> HudOverlay.pendingRect(width, height, width(PEND));
+            case FRIEND -> HudOverlay.friendRect(width, height);
             default -> HudOverlay.clanRect(width, height);
         };
     }
@@ -44,7 +46,7 @@ public class HudEditorScreen extends Screen {
     private static int height(int which) {
         return switch (which) {
             case TP -> HudOverlay.tpBoxH();
-            case MSG -> HudOverlay.toastBoxH();
+            case MSG, FRIEND -> HudOverlay.toastBoxH();
             case PEND -> HudOverlay.PEND_H;
             default -> HudOverlay.clanHeight();
         };
@@ -53,7 +55,7 @@ public class HudEditorScreen extends Screen {
     private static int width(int which) {
         return switch (which) {
             case TP -> HudOverlay.tpBoxW();
-            case MSG -> HudOverlay.toastBoxW();
+            case MSG, FRIEND -> HudOverlay.toastBoxW();
             case PEND -> HudOverlay.pendingW(net.minecraft.client.MinecraftClient.getInstance().textRenderer, PREVIEW_COUNT);
             default -> HudOverlay.clanBoxW();
         };
@@ -63,7 +65,7 @@ public class HudEditorScreen extends Screen {
     private static float scale(int which) {
         return switch (which) {
             case TP -> HudOverlay.tpScale();
-            case MSG -> HudOverlay.toastScale();
+            case MSG, FRIEND -> HudOverlay.toastScale();
             default -> HudOverlay.clanScale();
         };
     }
@@ -90,8 +92,15 @@ public class HudEditorScreen extends Screen {
         HudOverlay.drawToast(c, textRenderer, msg[0], msg[1], HudOverlay.toastScale(), Theme.SUCCESS, "PRIVADO · Jugador",
                 "Vista previa", "", cfg.messageNotifications ? 1f : 0.45f);
         if (cfg.clanViewer) {
-            HudOverlay.drawClanViewer(c, textRenderer, width, height, true);
+            if (cfg.clanHeads) {
+                HudOverlay.drawClanHeads(c, textRenderer, width, height, true);
+            } else {
+                HudOverlay.drawClanViewer(c, textRenderer, width, height, true);
+            }
         }
+        int[] fr = rect(FRIEND);
+        HudOverlay.drawToast(c, textRenderer, fr[0], fr[1], HudOverlay.toastScale(), HudOverlay.FRIEND_COLOR,
+                "SOLICITUD DE AMISTAD", "Jugador quiere ser tu amigo", "", cfg.friendNotice ? 1f : 0.45f);
         int[] pend = rect(PEND);
         String self = client != null && client.player != null ? client.player.getGameProfile().getName() : null;
         HudOverlay.drawPending(c, textRenderer, pend[0], pend[1], PREVIEW_COUNT, self, cfg.pendingPill ? 1f : 0.45f);
@@ -104,7 +113,7 @@ public class HudEditorScreen extends Screen {
             boolean active = dragging == i || resizing == i;
             Theme.outline(c, r[0] - 2, r[1] - 2, width(i) + 4, height(i) + 4, Theme.R_PANEL + 1,
                     active ? Theme.withAlpha(Theme.ACCENT, 0xCC) : hover ? Theme.BORDER_STRONG : Theme.BORDER);
-            if (i == PEND) {
+            if (i == PEND || i == FRIEND) {
                 continue;
             }
             int hx = r[0] + width(i) - HANDLE + 2;
@@ -124,7 +133,7 @@ public class HudEditorScreen extends Screen {
     }
 
     private boolean onHandle(int which, double mx, double my) {
-        if (which == PEND) {
+        if (which == PEND || which == FRIEND) {
             return false;
         }
         int[] r = rect(which);
@@ -206,6 +215,10 @@ public class HudEditorScreen extends Screen {
             case PEND -> {
                 cfg.pendX = fx;
                 cfg.pendY = fy;
+            }
+            case FRIEND -> {
+                cfg.frX = fx;
+                cfg.frY = fy;
             }
             default -> {
                 cfg.clanX = fx;

@@ -60,6 +60,8 @@ public final class RaidParty {
     private static String roomPokemon = "";
     private static String roomLeader = "";
     private static final Map<String, Long> requests = new LinkedHashMap<>();
+    /** Join requests that came from friends through the friends server (lower case name, time). */
+    private static final Map<String, Long> friendRequests = new LinkedHashMap<>();
     private static volatile String lastReply = "";
     private static volatile long lastReplyAt;
 
@@ -84,6 +86,7 @@ public final class RaidParty {
             roomPokemon = "";
             roomLeader = self;
             requests.clear();
+            friendRequests.clear();
             reply(text, now);
             return false;
         }
@@ -141,6 +144,7 @@ public final class RaidParty {
         roomPokemon = "";
         roomLeader = "";
         requests.clear();
+        friendRequests.clear();
     }
 
     public static synchronized void tick(long now) {
@@ -149,6 +153,7 @@ public final class RaidParty {
             invite = null;
         }
         requests.values().removeIf(t -> now - t > REQUEST_MS);
+        friendRequests.values().removeIf(t -> now - t > REQUEST_MS);
     }
 
     public static synchronized void reset() {
@@ -196,6 +201,32 @@ public final class RaidParty {
 
     public static synchronized void dropRequest(String name) {
         requests.keySet().removeIf(n -> n.equalsIgnoreCase(name));
+        friendRequests.remove(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** A friend asked to join your raid through the friends server; shown with the other requests. */
+    public static synchronized void addFriendRequest(String name) {
+        if (name == null || name.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        requests.keySet().removeIf(n -> n.equalsIgnoreCase(name));
+        requests.put(name, now);
+        friendRequests.put(name.toLowerCase(Locale.ROOT), now);
+    }
+
+    public static synchronized boolean isFriendRequest(String name) {
+        return name != null && friendRequests.containsKey(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** True for a minute after a friend asked to join (the panel key then opens the Raids tab). */
+    public static synchronized boolean hasRecentFriendRequest(long now) {
+        for (long t : friendRequests.values()) {
+            if (now - t < 60_000L) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Your raid, or {@code null} when you are not in one. */

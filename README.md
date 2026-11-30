@@ -1,6 +1,6 @@
 # ChatUtilities DiosesMon
 
-Panel de utilidades para el servidor DiosesMon (Minecraft 1.21.1, Fabric). Reúne en una sola ventana el chat (general, clan, alianza, privados, raids y comercio), los teletransportes, los pagos y los accesos rápidos. Sin bordes, con temas de color: seis paletas y una personalizada con tus propios colores (RGB o código hexadecimal).
+Panel de utilidades para el servidor DiosesMon (Minecraft 1.21.1, Fabric). Reúne en una sola ventana el chat (general, clan, alianza, privados, raids y comercio), los teletransportes, los pagos, los amigos, el baltop, el tiempo de juego y los accesos rápidos. Sin bordes, con temas de color: seis paletas y una personalizada con tus propios colores (RGB o código hexadecimal).
 
 ## Instalación
 
@@ -13,25 +13,39 @@ Panel de utilidades para el servidor DiosesMon (Minecraft 1.21.1, Fabric). Reún
 
 - **H** abre o cierra el panel. Se cambia en Opciones > Controles > ChatUtilities DiosesMon.
 - La primera vez que entras a un mundo después de instalarlo, sale un aviso arriba a la izquierda: "Pulsa H para abrir el panel". Solo sale una vez.
-- La configuración se abre con el **engranaje** de la cabecera del panel. Tiene cuatro pestañas: Avisos, Sonidos, Tamaños y Tema.
+- La configuración se abre con el **engranaje** de la cabecera del panel. Tiene cinco pestañas: Avisos, Sonidos, Tamaños, Comandos y Tema.
 - La configuración se guarda en `config/chatutilitiesdiosesmon.json`.
 
 ## Diseño del panel
 
 - **Pestañas arriba**, tipo carpeta. Los mensajes sin leer salen dentro de la pestaña, por ejemplo "Clan (12)".
-- **Cabecera**: icono y nombre de la pestaña abierta, buscador de palabras, engranaje y ✕.
-- **Barra de iconos a la derecha**: Chat, TP y Pagos, y debajo los accesos rápidos.
+- **Cabecera**: icono y nombre de la pestaña abierta, buscador de palabras, **⇄** para cambiar el diseño, engranaje y ✕.
+- **Dos diseños**, se cambian con ⇄ o en Configuración > Comandos:
+  - **Lateral**: secciones y comandos rápidos en columnas al lado del panel. Cada columna puede ir a la izquierda o a la derecha. Si los comandos no caben, se achican un poco y luego se desplazan con la rueda o con las flechas ▲ ▼.
+  - **Horizontal**: comandos rápidos arriba del panel y secciones en una franja al fondo del panel.
+- **Secciones**: Chat, TP, Pagos, Amigos e Info.
+- **Clic derecho en cualquier nombre** del chat, privados, raids, TP, pagos, amigos o baltop: TPA | TPH, MSG, PAGAR, INV. RAID y + AMIGO. Si tienes un TP pendiente con esa persona, el botón cambia a **Cancelar TP**.
 
-## Accesos rápidos (barra derecha)
+## Accesos rápidos
 
-| Icono | Acción |
-|---|---|
-| Máquina de curación (si el juego tiene Cobblemon) | Curar Pokémon |
-| Filete | Comida |
-| Yunque | Reparar todo |
-| Cama | AFK |
+| Icono | Acción | Comando |
+|---|---|---|
+| Máquina de curación | Curar Pokémon | `/pokeheal` |
+| Filete | Comer | `/feed` |
+| Yunque | Reparar todo | `/repair all` |
+| Cama | Modo AFK | `/afk` |
+| PC de Cobblemon | Abrir PC | `/pc` |
+| Huevo | Guardería | `/guarderia` |
+| Manzana dorada | Curarme | `/heal` |
+| Brújula | Volver atrás | `/back` |
+| Baya | Abrir bayas | `/bayas` |
+| Huevo de tortuga | Eclosionar, elige el hueco 1 a 6 | `/hatch <n>` |
+| Esmeralda | Abrir GTS | `/gts` |
+| Saco | Mochila | `/pv` |
 
-El botón **AFK** está **verde** si no estás AFK y **rojo** si lo estás. Al pasar el ratón dice "Estás AFK ahora · mm:ss", y mientras estás AFK el contador se ve debajo del botón. El estado sale de los mensajes del servidor, así que también cambia si el servidor te quita el AFK al moverte.
+Cada uno se activa o desactiva en **Configuración > Comandos**. Los que el servidor no tiene se ocultan solos.
+
+El botón **AFK** está **verde** si no estás AFK y **rojo** si lo estás; mientras estás AFK, el tiempo se ve en pequeño dentro del mismo botón. El estado sale de los mensajes del servidor, así que también cambia si el servidor te quita el AFK al moverte.
 
 ## Pestañas del chat
 
@@ -40,8 +54,8 @@ El botón **AFK** está **verde** si no estás AFK y **rojo** si lo estás. Al p
 | General | Chat de jugadores y avisos de legendarios (aparición y captura). Nada más del servidor. | Chat normal o `/comando` |
 | Clan | Mensajes del clan. | `/clan chat <mensaje>` |
 | Alianza | Mensajes de los clanes aliados. | `/clan chat <mensaje>` |
-| Privados | Lista de conversaciones a la izquierda (cabeza, botón TP y ✕) y mensajes en burbujas a la derecha. "Nuevo chat…" abre una conversación nueva; la lista de nombres solo sale al escribir. | `/msg <jugador> <mensaje>` |
-| Raids | Raids anunciadas con el mensaje completo, botón **TPA** y botón **MSG**, que abre el privado con esa persona. A la derecha, tu grupo de raid. | `/raids …` |
+| Privados | Arriba, tus **amigos en línea**; debajo, tus conversaciones (cabeza, botón TP y ✕). Mensajes en burbujas a la derecha. "Nuevo chat…" abre una conversación nueva. | `/msg <jugador> <mensaje>` |
+| Raids | Arriba, las raids que lideran tus amigos con el botón **Unirme**. Debajo, las raids anunciadas con el mensaje completo, botón **TPA**, que cambia a **Cancel** mientras tu solicitud espera, y botón **MSG**. A la derecha, tu grupo de raid. | `/raids …` |
 | Comercio | Mensajes de compra, venta y cambio del chat público. | Chat normal |
 
 **Buscador de palabras**: filtra la pestaña abierta (General, Clan, Alianza, Privados y Comercio). Busca en el texto, el autor y el tag, sin distinguir mayúsculas ni tildes. Con varias palabras, muestra las líneas que tienen todas. Si no hay coincidencias dice "Sin resultados de búsqueda".
@@ -50,13 +64,33 @@ El botón **AFK** está **verde** si no estás AFK y **rojo** si lo estás. Al p
 
 ## TP y Pagos
 
-- **TP**: solicitudes con Aceptar y Rechazar, historial y envío de `/tpa`, `/tpahere` y `/tpcancel`.
-- **Pagos**: jugador, moneda, cantidad (con botones +1K, +10K, +100K y +1M) y confirmación en dos clics. El historial muestra el estado de cada pago:
-  - **Confirmado**: el servidor respondió "Has enviado…".
-  - **Rechazado**: el servidor respondió con un error justo después del pago, o un pago en Pokédólares no se confirmó en 12 segundos. Se sigue guardando en el historial.
-  - **Enviando…**: esperando la respuesta del servidor.
-  - **Sin confirmar**: Battle Points y Safari Points, de los que no se conoce el mensaje de confirmación.
-  - **Recibido**: pagos que te enviaron.
+- **TP** tiene dos pestañas:
+  - **Teletransporte**: envío de `/tpa`, `/tpahere` y `/tpcancel`, y las solicitudes recibidas con Aceptar y Rechazar.
+  - **Historial**: tabla con fecha, jugador, tipo y estado. Tus solicitudes que siguen esperando tienen botón **Cancel**.
+- **Pagos** tiene dos pestañas:
+  - **Pagos**: jugador, moneda, cantidad con botones +1K, +10K, +100K y +1M, y confirmación en dos clics.
+  - **Historial**: tabla con fecha, jugador, cantidad y estado de cada pago:
+    - **Pagado**: el servidor respondió "Has enviado…".
+    - **Rechazado**: el servidor respondió con un error justo después del pago, o un pago en Pokédólares no se confirmó en 12 segundos.
+    - **Enviando…**: esperando la respuesta del servidor.
+    - **Sin confirmar**: Battle Points y Safari Points, de los que no se conoce el mensaje de confirmación.
+    - **Recibido**: pagos que te enviaron.
+
+## Amigos · beta
+
+- Solo entre jugadores que usan el mod. Nada pasa por el chat del servidor.
+- La cuenta se crea sola al entrar a DiosesMon. Cada cuenta tiene un **código de amigo** de 9 cifras; se agrega a alguien con su código o con su nombre.
+- Las cuentas premium se verifican con la firma de Mojang y nadie más puede usar ese nombre. Si una cuenta no premium entra desde otro PC, sale el aviso **Fui yo / No fui yo**.
+- Lista de amigos con conectado, raid actual, **Unirme**, TPA y MSG. Solicitudes con aceptar, rechazar y bloquear.
+- Pestaña **Equipos**: tus PCs, "solo equipos conocidos" y jugadores bloqueados.
+- Cuando lideras una raid, tus amigos la ven y pueden pedir unirse; te llega como **♥ nombre** en tu pestaña Raids, con Invitar.
+- El botón **Mi raid: visible / oculta**, junto a tu código, decide si tus amigos ven tu raid.
+- El mod se conecta a Amigos solo después de que DiosesMon confirma tu inicio de sesión, nunca desde la sala de login.
+
+## Info
+
+- **Baltop**: ranking de Pokédólares, Battle Points y Safari Points con páginas. Clic en un jugador muestra su tiempo de juego.
+- **Tiempo de juego**: escribe un nick y pulsa Ver, o pulsa **Mi tiempo**.
 
 ## Avisos, animación y tamaños
 
@@ -65,11 +99,14 @@ El botón **AFK** está **verde** si no estás AFK y **rojo** si lo estás. Al p
 - En las listas de mensajes, si subes, aparece el botón **↓ Bajar** para volver al último mensaje.
 - En la caja de mensaje del panel, **↑** y **↓** recorren los mensajes que enviaste, como en el chat de Minecraft.
 - **Mensajes del clan en pantalla**: 2 a la vez por defecto (de 1 a 5 en Configuración). Si llega otro, el más viejo se cierra cuando lleva al menos 2 segundos visible y el nuevo ocupa su lugar. En "Mover avisos" se ven los huecos numerados donde saldrá cada mensaje.
-- **Chat de Minecraft**: el mod lo oculta del HUD (los mensajes siguen llegando y T lo abre normal). El botón del cartel en la barra derecha lo muestra u oculta: verde visible, rojo oculto.
+- **Chat de Minecraft**: el mod lo oculta del HUD (los mensajes siguen llegando y T lo abre normal). El botón del cartel en la barra de comandos lo muestra u oculta: verde visible, rojo oculto.
+- **Clan solo cabezas**: en lugar de los mensajes del clan y la alianza, sale la cabeza de cada jugador que escribió con cuántos mensajes no has leído. Desaparece al leerlos o un rato después.
+- **Aviso de amistad**: solicitudes de amistad y avisos de otro PC, movible como los demás.
 - Privados, TP y clan tienen cada uno su propia escala.
 - **Configuración > Avisos**: qué avisos salen, duración, visor del clan y opacidad. "Mover avisos" para colocarlos y, arrastrando la esquina dorada, agrandarlos o achicarlos enteros (caja, cabeza y texto) entre 50% y 200%. Los avisos muestran siempre el mensaje completo: la caja crece hacia abajo lo necesario.
 - **Configuración > Sonidos**: un tono y un volumen para TP, privados y clan.
 - **Configuración > Tamaños**: tamaño del panel (Pequeño, Normal, Grande), ancho de los avisos de privados y TP, ancho y líneas del visor del clan.
+- **Configuración > Comandos**: diseño del panel, lado de cada columna y qué comandos rápidos se muestran.
 
 ## Temas de color
 
@@ -105,11 +142,13 @@ Requiere el JDK 21.
 
 El jar queda en `build/libs/ChatUtilitiesDiosesMon.jar`.
 
+La dirección del servidor de amigos se lee de `friends.local`, que no está en el repositorio, y se guarda cifrada dentro del jar. Sin ese archivo el mod compila igual y Amigos pide la dirección.
+
 ## Estructura
 
 ```
 chatutilities/
-  core/            lógica (chat, TP, pagos, raids, sonidos, config)
+  core/            lógica (chat, TP, pagos, raids, amigos, baltop y tiempo de juego, sonidos, config)
   fabric/          entrypoint y eventos de Fabric
   ui/              panel, configuración, editor de posiciones, Theme (paleta)
     section/       una clase por apartado

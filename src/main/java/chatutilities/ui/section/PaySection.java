@@ -17,21 +17,23 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * {@code /pay <player> <currency> <amount>} with a two-step confirmation on the left and the
- * payment history on the right (confirmed, rejected or waiting for the server).
+ * Two folder tabs. "Pagos": {@code /pay <player> <currency> <amount>} with a two-step
+ * confirmation. "Historial": every payment, confirmed, rejected or waiting for the server.
  */
 public class PaySection extends Section {
     private static final long CONFIRM_MS = 5000L;
-    private static final int FORM_W = 214;
-    private static final int HROW = 26;
+    private static final int FORM_W = 300;
+    private static final int ROW = 14;
     private static final long[] QUICK = {1_000L, 10_000L, 100_000L, 1_000_000L};
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
 
     private final List<UiButton> currencies = new ArrayList<>();
     private Currency currency = Currency.POKEDOLARES;
@@ -42,8 +44,11 @@ public class PaySection extends Section {
     private String amountDraft = "";
     private long armedUntil;
     private String armedCommand = "";
-    private int historyX;
+    private int tab;
     private int scroll;
+    private int listTop;
+    private int formX;
+    private int formW;
 
     @Override
     public String id() {
@@ -61,15 +66,42 @@ public class PaySection extends Section {
     }
 
     @Override
+    public List<String> tabs() {
+        return List.of("Pagos", "Historial");
+    }
+
+    @Override
+    public int selectedTab() {
+        return tab;
+    }
+
+    @Override
+    public void selectTab(int index) {
+        if (index != tab) {
+            tab = index;
+            screen.relayout();
+        }
+    }
+
+    @Override
     protected void build() {
-        int fw = Math.min(FORM_W, w / 2);
-        UiField player = add(new UiField(tr, x + 20, y + 12, fw - 20, 18, "Nombre del jugador…"));
+        picker = null;
+        pay = null;
+        currencies.clear();
+        if (tab != 0) {
+            return;
+        }
+        formW = Math.min(FORM_W, w);
+        formX = x + (w - formW) / 2;
+        int fx = formX + 8;
+        int fw = formW - 16;
+        int fy = y + 8;
+        UiField player = add(new UiField(tr, fx + 20, fy, fw - 20, 18, "Nombre del jugador…"));
         player.setText(playerDraft);
         picker = new PlayerPicker(player, s -> {
             playerDraft = s;
             disarm();
         }, null);
-        currencies.clear();
         // Each button as wide as its label (plus padding), the spare width shared equally.
         Currency[] all = Currency.values();
         String[] labels = new String[all.length];
@@ -81,16 +113,15 @@ public class PaySection extends Section {
                 case BATTLE -> "Battle P.";
                 case SAFARI -> "Safari P.";
             };
-            widths[i] = tr.getWidth(labels[i]) + 12;
+            widths[i] = tr.getWidth(labels[i]) + 10;
             used += widths[i];
         }
         int spare = Math.max(0, fw - used - 3 * (all.length - 1)) / all.length;
-        int cx = x;
+        int cx = fx;
         for (int i = 0; i < all.length; i++) {
             Currency c = all[i];
-            String label = labels[i];
-            int cw = widths[i] + spare;
-            UiButton b = add(new UiButton(cx, y + 48, cw, 18, label, UiButton.Style.NORMAL, () -> {
+            int cw = i == all.length - 1 ? fx + fw - cx : widths[i] + spare;
+            UiButton b = add(new UiButton(cx, fy + 24, cw, 16, labels[i], UiButton.Style.NORMAL, () -> {
                 currency = c;
                 disarm();
                 updateCurrencies();
@@ -99,7 +130,7 @@ public class PaySection extends Section {
             cx += cw + 3;
         }
         updateCurrencies();
-        amount = add(new UiField(tr, x, y + 84, fw, 20, "Cantidad"));
+        amount = add(new UiField(tr, fx, fy + 46, fw, 18, "Cantidad"));
         amount.setMaxLength(16);
         // Only digits can be typed; dots are inserted automatically as thousands separators.
         amount.setTextPredicate(s -> s.matches("[0-9.]*") && s.replace(".", "").length() <= 12);
@@ -118,15 +149,15 @@ public class PaySection extends Section {
         for (int i = 0; i < QUICK.length; i++) {
             long add = QUICK[i];
             String label = "+" + (add >= 1_000_000 ? add / 1_000_000 + "M" : add / 1_000 + "K");
-            add(new UiButton(x + i * (qw + 3), y + 108, qw, 14, label, UiButton.Style.NORMAL, () -> addAmount(add)));
+            add(new UiButton(fx + i * (qw + 3), fy + 68, qw, 14, label, UiButton.Style.NORMAL, () -> addAmount(add)));
         }
-        pay = add(new UiButton(x, y + h - 22, fw, 22, "Pagar", UiButton.Style.ACCENT, this::press));
-        historyX = x + fw + 14;
+        pay = add(new UiButton(fx, Math.min(fy + 124, y + h - 22), fw, 20, "Pagar", UiButton.Style.ACCENT, this::press));
     }
 
-    /** Opens the form with this player already chosen (from the chat name menu). */
+    /** Opens the form with this player already chosen (from the name menu). */
     public void prefill(String name) {
         playerDraft = name;
+        tab = 0;
         disarm();
     }
 
@@ -185,7 +216,7 @@ public class PaySection extends Section {
         long now = System.currentTimeMillis();
         if (now < armedUntil && command.equals(armedCommand)) {
             ServerCommands.send(command);
-            status("Pago enviado. Mira su estado en el historial.", Theme.SUCCESS);
+            status("Pago enviado. Mira su estado en Historial.", Theme.SUCCESS);
             amount.setText("");
             disarm();
             return;
@@ -198,7 +229,9 @@ public class PaySection extends Section {
 
     @Override
     public void tick() {
-        picker.tick();
+        if (picker != null) {
+            picker.tick();
+        }
         if (armedUntil != 0 && System.currentTimeMillis() > armedUntil) {
             disarm();
         }
@@ -206,66 +239,86 @@ public class PaySection extends Section {
 
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
-        int fw = Math.min(FORM_W, w / 2);
-        c.drawText(tr, "Destinatario", x, y, Theme.MUTED, false);
-        String name = picker.value();
-        if (ChatText.validName(name)) {
-            PlayerSkinDrawer.draw(c, PlayerHeads.get(name), x, y + 13, 16);
+        if (tab == 0) {
+            renderForm(c);
         } else {
-            Theme.round(c, x, y + 13, 16, 16, Theme.R_SMALL, Theme.CARD);
+            renderHistory(c, mouseX, mouseY);
         }
-        c.drawText(tr, "Moneda", x, y + 37, Theme.MUTED, false);
-        c.drawText(tr, "Cantidad", x, y + 73, Theme.MUTED, false);
-        String cmd = preview();
-        int sy = y + 130;
-        if (cmd == null) {
-            c.drawText(tr, "Completa jugador y cantidad.", x, sy, Theme.FAINT, false);
-        } else {
-            c.drawText(tr, "Vas a enviar", x, sy, Theme.MUTED, false);
-            c.drawText(tr, tr.trimToWidth(amount.getText() + " " + currency.label, fw), x, sy + 11, currency.color, false);
-            c.drawText(tr, tr.trimToWidth("a " + name, fw), x, sy + 22, Theme.TEXT, false);
-        }
-        drawStatus(c, x, y + h - 36);
-        c.fill(historyX - 7, y, historyX - 6, y + h, Theme.BORDER);
-        renderHistory(c, mouseX, mouseY);
     }
 
+    private void renderForm(DrawContext c) {
+        int fx = formX + 8;
+        int fw = formW - 16;
+        int fy = y + 8;
+        int bottom = pay.getY() + pay.getHeight() + 8;
+        Theme.box(c, formX, y, formW, bottom - y, Theme.R_CARD, Theme.CARD, Theme.BORDER);
+        String name = picker.value();
+        if (ChatText.validName(name)) {
+            PlayerSkinDrawer.draw(c, PlayerHeads.get(name), fx, fy + 1, 16);
+        } else {
+            Theme.round(c, fx, fy + 1, 16, 16, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0x99));
+        }
+        int sy = fy + 92;
+        if (preview() == null) {
+            c.drawText(tr, "Completa jugador y cantidad.", fx, sy, Theme.FAINT, false);
+        } else {
+            String lead = "Vas a enviar ";
+            c.drawText(tr, lead, fx, sy, Theme.MUTED, false);
+            c.drawText(tr, tr.trimToWidth(amount.getText() + " " + currency.label, fw - tr.getWidth(lead)),
+                    fx + tr.getWidth(lead), sy, currency.color, false);
+            c.drawText(tr, tr.trimToWidth("a " + name, fw), fx, sy + 11, Theme.TEXT, false);
+        }
+        drawStatus(c, formX, Math.min(bottom + 6, y + h - 9));
+    }
+
+    private static String unit(PayHistory.Payment p) {
+        Currency cur = currencyOf(p.currency);
+        return cur == null ? p.currency : switch (cur) {
+            case POKEDOLARES -> "$";
+            case BATTLE -> "BP";
+            case SAFARI -> "SP";
+        };
+    }
+
+    /** Table like the TP history: date, player, amount and state. */
     private void renderHistory(DrawContext c, int mouseX, int mouseY) {
-        int hx = historyX;
-        int hw = x + w - hx;
-        c.drawText(tr, "Historial de pagos", hx, y, Theme.ACCENT, false);
-        int top = y + 13;
-        int boxH = h - 13;
+        int colTime = x + 4;
+        int colName = colTime + tr.getWidth("00/00 00:00") + 18;
+        int colMoney = x + w * 50 / 100;
+        int right = x + w - 8;
+        c.drawText(tr, "Fecha", colTime, y + 2, Theme.DIM, false);
+        c.drawText(tr, "Jugador", colName, y + 2, Theme.DIM, false);
+        c.drawText(tr, "Cantidad", colMoney, y + 2, Theme.DIM, false);
+        c.drawText(tr, "Estado", right - tr.getWidth("Estado"), y + 2, Theme.DIM, false);
+        c.fill(x, y + 13, x + w, y + 14, Theme.BORDER);
+        listTop = y + 17;
         List<PayHistory.Payment> all = ChatUtilitiesCore.PAYS.list();
         if (all.isEmpty()) {
-            c.drawText(tr, "Aún no hay pagos.", hx, top + 4, Theme.FAINT, false);
+            c.drawText(tr, "Aún no hay pagos.", colTime, listTop + 4, Theme.FAINT, false);
             return;
         }
-        int visible = Math.max(1, boxH / HROW);
+        int bottom = y + h;
+        int visible = Math.max(1, (bottom - listTop) / ROW);
         scroll = Math.max(0, Math.min(scroll, Math.max(0, all.size() - visible)));
         long now = System.currentTimeMillis();
-        int ry = top;
+        LocalDate today = LocalDate.now();
+        int ry = listTop;
         for (int i = scroll; i < all.size() && i < scroll + visible; i++) {
             PayHistory.Payment p = all.get(i);
-            boolean hover = mouseX >= hx && mouseX < hx + hw && mouseY >= ry && mouseY < ry + HROW - 2;
+            boolean hover = mouseX >= x && mouseX < x + w && mouseY >= ry && mouseY < ry + ROW;
             if (hover) {
-                Theme.round(c, hx - 2, ry, hw + 2, HROW - 2, Theme.R_SMALL, Theme.CARD_HOVER);
+                Theme.round(c, x, ry, w - 4, ROW, Theme.R_SMALL, Theme.CARD_HOVER);
+            } else if ((i & 1) == 1) {
+                Theme.round(c, x, ry, w - 4, ROW, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0x55));
             }
-            PlayerSkinDrawer.draw(c, PlayerHeads.get(p.player), hx, ry + 4, 16);
-            int tx = hx + 21;
-            Currency cur = currencyOf(p.currency);
-            String unit = cur == null ? p.currency : switch (cur) {
-                case POKEDOLARES -> "$";
-                case BATTLE -> "BP";
-                case SAFARI -> "SP";
-            };
-            String money = (p.outgoing ? "-" : "+") + PayCommand.format(Long.toString(p.amount)) + " " + unit;
-            int moneyW = tr.getWidth(money);
-            c.drawText(tr, tr.trimToWidth((p.outgoing ? "a " : "de ") + p.player, hw - 21 - moneyW - 8), tx, ry + 3,
-                    Theme.TEXT, false);
-            c.drawText(tr, money, hx + hw - 4 - moneyW, ry + 3,
-                    p.rejected ? Theme.FAINT : p.outgoing ? Theme.DANGER_SOFT : Theme.SUCCESS, false);
-            c.drawText(tr, DAY.format(Instant.ofEpochMilli(p.time)), tx, ry + 14, Theme.FAINT, false);
+            int ty = ry + 3;
+            Instant at = Instant.ofEpochMilli(p.time);
+            boolean isToday = at.atZone(ZoneId.systemDefault()).toLocalDate().equals(today);
+            c.drawText(tr, (isToday ? TIME : DAY).format(at), colTime, ty, Theme.FAINT, false);
+            c.drawText(tr, p.outgoing ? "↑" : "↓", colName - 11, ty, p.outgoing ? Theme.INFO : Theme.SUCCESS, false);
+            c.drawText(tr, tr.trimToWidth(p.player, colMoney - colName - 6), colName, ty, Theme.TEXT, false);
+            String money = (p.outgoing ? "-" : "+") + PayCommand.format(Long.toString(p.amount)) + " " + unit(p);
+            c.drawText(tr, money, colMoney, ty, p.rejected ? Theme.FAINT : p.outgoing ? Theme.DANGER_SOFT : Theme.SUCCESS, false);
             String state;
             int color;
             if (!p.outgoing) {
@@ -275,7 +328,7 @@ public class PaySection extends Section {
                 state = "Rechazado";
                 color = Theme.DANGER;
             } else if (p.confirmed) {
-                state = "Confirmado";
+                state = "Pagado";
                 color = Theme.SUCCESS;
             } else if (PayHistory.pending(p, now)) {
                 state = "Enviando…";
@@ -284,16 +337,14 @@ public class PaySection extends Section {
                 state = "Sin confirmar";
                 color = Theme.WARN;
             }
-            int sw = tr.getWidth(state) + 8;
-            int sx = hx + hw - 4 - sw;
-            Theme.box(c, sx, ry + 13, sw, 11, Theme.R_SMALL, Theme.withAlpha(color, 0x26), Theme.withAlpha(color, 0x90));
-            c.drawText(tr, state, sx + 4, ry + 15, color, false);
-            ry += HROW;
+            c.drawText(tr, state, right - tr.getWidth(state), ty, color, false);
+            ry += ROW;
         }
         if (all.size() > visible) {
-            int thumb = Math.max(10, boxH * visible / all.size());
-            int pos = (int) ((long) (boxH - thumb) * scroll / Math.max(1, all.size() - visible));
-            Theme.round(c, x + w - 1, top + pos, 2, thumb, 1, Theme.BORDER_STRONG);
+            int trackH = bottom - listTop;
+            int thumb = Math.max(8, trackH * visible / all.size());
+            int pos = (int) ((long) (trackH - thumb) * scroll / Math.max(1, all.size() - visible));
+            Theme.round(c, x + w - 2, listTop + pos, 2, thumb, 1, Theme.BORDER_STRONG);
         }
     }
 
@@ -306,10 +357,35 @@ public class PaySection extends Section {
         return null;
     }
 
+    /** History row: right click opens the name menu, left click opens the form with that player. */
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (tab != 1 || mx < x || mx >= x + w || my < listTop || my >= y + h) {
+            return false;
+        }
+        List<PayHistory.Payment> all = ChatUtilitiesCore.PAYS.list();
+        int row = (int) ((my - listTop) / ROW);
+        int index = scroll + row;
+        if (index < 0 || index >= all.size()) {
+            return false;
+        }
+        String player = all.get(index).player;
+        if (button == 1) {
+            openNameMenu(player, mx, my);
+            return true;
+        }
+        if (button == 0 && ChatText.validName(player)) {
+            prefill(player);
+            screen.relayout();
+            return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean mouseScrolled(double mx, double my, double amount) {
-        if (mx >= historyX && mx < x + w && my >= y && my < y + h) {
-            scroll = Math.max(0, scroll - (int) Math.signum(amount));
+        if (tab == 1 && mx >= x && mx < x + w && my >= y && my < y + h) {
+            scroll = Math.max(0, scroll - 3 * (int) Math.signum(amount));
             return true;
         }
         return false;
@@ -317,16 +393,18 @@ public class PaySection extends Section {
 
     @Override
     public void renderOverlay(DrawContext c, int mouseX, int mouseY, float delta) {
-        picker.renderOverlay(c, tr, mouseX, mouseY);
+        if (picker != null) {
+            picker.renderOverlay(c, tr, mouseX, mouseY);
+        }
     }
 
     @Override
     public boolean overlayClicked(double mx, double my, int button) {
-        return picker.mouseClicked(mx, my);
+        return picker != null && picker.mouseClicked(mx, my);
     }
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
-        return picker.keyPressed(key);
+        return picker != null && picker.keyPressed(key);
     }
 }

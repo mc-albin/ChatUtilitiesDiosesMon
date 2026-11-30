@@ -117,11 +117,18 @@ public class UiButton extends ClickableWidget {
         }
         if (style == Style.NAV) {
             String text = getMessage().getString();
-            int contentW = (icon.isEmpty() ? 0 : 20) + tr.getWidth(text);
+            int contentW = (icon.isEmpty() ? 0 : text.isEmpty() ? 16 : 20) + tr.getWidth(text);
             int cx = x + (width - contentW) / 2;
             if (!icon.isEmpty()) {
+                if (!active) {
+                    c.setShaderColor(0.45f, 0.45f, 0.45f, 1f);
+                }
                 c.drawItem(icon, cx, y + (height - 16) / 2);
+                c.setShaderColor(1f, 1f, 1f, 1f);
                 cx += 20;
+            }
+            if (text.isEmpty()) {
+                return;
             }
             c.drawText(tr, text, cx, y + (height - 8) / 2, color, false);
             if (selected) {

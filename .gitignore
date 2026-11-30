@@ -5,3 +5,5 @@ out/
 *.iml
 .idea/
 release/
+friends.local
+friends-worker/

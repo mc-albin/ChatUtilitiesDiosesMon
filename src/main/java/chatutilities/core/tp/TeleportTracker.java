@@ -110,6 +110,11 @@ public final class TeleportTracker {
      */
     private String lastAcceptNick = "";
     private long lastAcceptAt;
+    /**
+     * Set when the panel cancels one of your own requests: the next /tpcancel belongs to it and
+     * must not reject an incoming request instead.
+     */
+    private long ownCancelAt;
     private static final long ACCEPT_REPLY_MS = 5_000L;
 
     /**
@@ -214,6 +219,10 @@ public final class TeleportTracker {
             }
             case "tpdeny" -> update(arg.isEmpty() ? newestOpen(false) : openFor(arg, false), State.DENIED);
             case "tpcancel" -> {
+                if (now - ownCancelAt < 3_000L) {
+                    ownCancelAt = 0;
+                    return;
+                }
                 Request incoming = arg.isEmpty() ? newestOpen(false) : openFor(arg, false);
                 if (incoming != null) {
                     update(incoming, State.DENIED);
@@ -244,6 +253,22 @@ public final class TeleportTracker {
                 dirty = true;
             }
         }
+    }
+
+    /** Your own request to this player still waiting for an answer, or null. */
+    public synchronized Request openOutgoing(String nick) {
+        expire(System.currentTimeMillis());
+        return openFor(nick, true);
+    }
+
+    /** The panel cancelled your request to this player; the /tpcancel that follows is about it. */
+    public synchronized void cancelOutgoing(String nick, long now) {
+        Request r = openFor(nick, true);
+        if (r == null) {
+            r = newestOpen(true);
+        }
+        update(r, State.CANCELLED_BY_YOU);
+        ownCancelAt = now;
     }
 
     /** Incoming requests waiting for an answer. */

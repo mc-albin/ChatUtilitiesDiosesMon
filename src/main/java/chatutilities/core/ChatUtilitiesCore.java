@@ -79,6 +79,7 @@ public final class ChatUtilitiesCore {
         long now = System.currentTimeMillis();
         TELEPORTS.onCommand(command, now);
         PAYS.onCommand(command, now);
+        chatutilities.core.info.ServerLookups.onCommand(command, now);
     }
 
     public static String self() {
@@ -98,6 +99,8 @@ public final class ChatUtilitiesCore {
         long now = System.currentTimeMillis();
         checkQuickReply(clean, now);
         PAYS.onLine(clean, now);
+        chatutilities.core.info.ServerLookups.onLine(clean, now);
+        chatutilities.core.friends.FriendsService.onServerLine(clean);
         if (RaidParty.onLine(clean, self(), now)) {
             Notifier.play(Notifier.Category.RAID_INVITE);
         }
@@ -210,6 +213,7 @@ public final class ChatUtilitiesCore {
         saveHistory();
         TELEPORTS.disconnect();
         RaidParty.reset();
+        chatutilities.core.friends.FriendsService.disconnect();
         PlayerDirectory.reset();
         lastTpNotice = 0;
         lastMessageNotice = null;
@@ -232,6 +236,7 @@ public final class ChatUtilitiesCore {
     public static void shutdown() {
         saveHistory();
         ChatHistoryStore.flush();
+        chatutilities.core.friends.FriendsService.disconnect();
     }
 
     public static void saveHistory() {
@@ -265,7 +270,9 @@ public final class ChatUtilitiesCore {
         }
         TELEPORTS.expire(System.currentTimeMillis());
         RaidParty.tick(System.currentTimeMillis());
+        chatutilities.core.friends.FriendsService.tick();
         PlayerDirectory.tick();
         PAYS.expire(System.currentTimeMillis());
+        chatutilities.core.info.ServerLookups.tick(System.currentTimeMillis());
     }
 }

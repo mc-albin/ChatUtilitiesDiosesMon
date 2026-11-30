@@ -2,15 +2,15 @@ package chatutilities.ui.section;
 
 import chatutilities.core.ChatUtilitiesCore;
 import chatutilities.core.commands.ServerCommands;
-import chatutilities.core.players.PlayerDirectory;
+import chatutilities.core.players.PlayerHeads;
 import chatutilities.core.tp.TeleportTracker;
+import chatutilities.ui.PlayerActions;
 import chatutilities.ui.Theme;
 import chatutilities.ui.widget.PlayerPicker;
 import chatutilities.ui.widget.UiButton;
 import chatutilities.ui.widget.UiField;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.PlayerSkinDrawer;
-import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 
@@ -21,22 +21,29 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Incoming /tpa and /tpahere requests with accept/reject, full history and sending requests. */
+/**
+ * Two folder tabs. "Teletransporte": the player field with TPA / TPAHERE / Cancelar and the
+ * incoming requests below. "Historial": every request, sent or received. Right click on a name
+ * opens the name menu.
+ */
 public class TeleportSection extends Section {
-    private static final int CARD = 26;
-    private static final int MAX_CARDS = 2;
-    private static final int ROW = 13;
+    private static final int CARD = 28;
+    private static final int ROW = 14;
+    private static final int BTN_H = 12;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
 
-    private final List<UiButton> accept = new ArrayList<>();
-    private final List<UiButton> deny = new ArrayList<>();
-    private List<TeleportTracker.Request> shown = List.of();
+    /** Clickable areas drawn by hand this frame: buttons, or a row whose name the right click uses. */
+    private record Hit(int x, int y, int w, int h, Runnable action, String name) {
+    }
+
+    private final List<Hit> hits = new ArrayList<>();
     private PlayerPicker picker;
     private String draft = "";
-    private int historyTop;
-    private int historyBottom;
-    private int scroll;
+    private int tab;
+    private int pendingScroll;
+    private int historyScroll;
+    private int listTop;
 
     @Override
     public String id() {
@@ -64,46 +71,57 @@ public class TeleportSection extends Section {
     }
 
     @Override
+    public List<String> tabs() {
+        return List.of("Teletransporte", "Historial");
+    }
+
+    @Override
+    public int selectedTab() {
+        return tab;
+    }
+
+    @Override
+    public void selectTab(int index) {
+        if (index != tab) {
+            tab = index;
+            screen.relayout();
+        }
+    }
+
+    @Override
+    public int tabBadge(int index) {
+        return index == 0 ? ChatUtilitiesCore.TELEPORTS.pending().size() : 0;
+    }
+
+    @Override
+    public void onShow() {
+        // A request just arrived: show it, not the history.
+        if (!ChatUtilitiesCore.TELEPORTS.pending().isEmpty() && tab != 0) {
+            tab = 0;
+            screen.relayout();
+        }
+    }
+
+    @Override
     protected void build() {
-        accept.clear();
-        deny.clear();
-        int listTop = y + 14;
-        for (int i = 0; i < MAX_CARDS; i++) {
-            int row = i;
-            int cy = listTop + i * (CARD + 3);
-            accept.add(add(new UiButton(x + w - 128, cy + 5, 60, 16, "Aceptar", UiButton.Style.SUCCESS,
-                    () -> respond(row, true))));
-            deny.add(add(new UiButton(x + w - 64, cy + 5, 60, 16, "Rechazar", UiButton.Style.DANGER,
-                    () -> respond(row, false))));
-        }
-        int sy = y + h - 20;
-        UiField field = add(new UiField(tr, x, sy, w - 196, 20, "Jugador…"));
-        field.setText(draft);
-        picker = new PlayerPicker(field, s -> draft = s, null);
-        add(new UiButton(x + w - 192, sy, 48, 20, "TPA", UiButton.Style.ACCENT, () -> send("tpa")))
-                .tooltip("Pedir ir hacia el jugador (/tpa)");
-        add(new UiButton(x + w - 140, sy, 64, 20, "TPAHERE", UiButton.Style.ACCENT, () -> send("tpahere")))
-                .tooltip("Pedir que el jugador venga (/tpahere)");
-        add(new UiButton(x + w - 72, sy, 72, 20, "Cancelar", UiButton.Style.NORMAL, this::cancelOwn))
-                .tooltip("Cancela tu solicitud enviada (/tpcancel)");
-        refresh();
-    }
-
-    private void refresh() {
-        shown = ChatUtilitiesCore.TELEPORTS.pending().reversed();
-        for (int i = 0; i < MAX_CARDS; i++) {
-            boolean visible = i < shown.size();
-            accept.get(i).visible = visible;
-            deny.get(i).visible = visible;
-            accept.get(i).active = ServerCommands.usable("tpaccept");
-        }
-    }
-
-    private void respond(int row, boolean ok) {
-        if (row >= shown.size()) {
+        picker = null;
+        if (tab != 0) {
             return;
         }
-        TeleportTracker.Request r = shown.get(row);
+        int bw = 64;
+        UiField field = add(new UiField(tr, x, y, w - 3 * (bw + 4), 18, "Jugador…"));
+        field.setText(draft);
+        picker = new PlayerPicker(field, s -> draft = s, null);
+        int bx = x + w - 3 * bw - 8;
+        add(new UiButton(bx, y, bw, 18, "TPA", UiButton.Style.ACCENT, () -> send(false)))
+                .tooltip("Pedir ir hacia el jugador");
+        add(new UiButton(bx + bw + 4, y, bw, 18, "TPAHERE", UiButton.Style.ACCENT, () -> send(true)))
+                .tooltip("Pedir que el jugador venga");
+        add(new UiButton(bx + 2 * (bw + 4), y, bw, 18, "Cancelar", UiButton.Style.NORMAL, this::cancelOwn))
+                .tooltip("Cancela tu solicitud enviada");
+    }
+
+    private void respond(TeleportTracker.Request r, boolean ok) {
         String command = ok ? "tpaccept " + r.nick() : ServerCommands.denyCommand(r.nick());
         if (ServerCommands.send(command)) {
             ChatUtilitiesCore.TELEPORTS.mark(r.id(), ok ? TeleportTracker.State.ACCEPTED : TeleportTracker.State.DENIED);
@@ -112,25 +130,10 @@ public class TeleportSection extends Section {
         } else {
             status("Sin conexión con el servidor.", Theme.DANGER);
         }
-        refresh();
     }
 
-    private void send(String base) {
-        String nick = picker.value();
-        if (!chatutilities.core.ChatText.validName(nick)) {
-            status("Escribe un nombre de jugador válido.", Theme.WARN);
-            return;
-        }
-        if (nick.equalsIgnoreCase(ChatUtilitiesCore.self())) {
-            status("No puedes enviarte una solicitud a ti mismo.", Theme.WARN);
-            return;
-        }
-        if (!ServerCommands.usable(base)) {
-            status("El servidor no ofrece /" + base + ".", Theme.DANGER);
-            return;
-        }
-        ServerCommands.send(base + " " + nick);
-        status("Solicitud enviada a " + nick + ".", Theme.SUCCESS);
+    private void send(boolean here) {
+        PlayerActions.tp(picker.value(), here, this::status);
     }
 
     private void cancelOwn() {
@@ -141,8 +144,9 @@ public class TeleportSection extends Section {
 
     @Override
     public void tick() {
-        refresh();
-        picker.tick();
+        if (picker != null) {
+            picker.tick();
+        }
     }
 
     private static int stateColor(TeleportTracker.State s) {
@@ -155,112 +159,183 @@ public class TeleportSection extends Section {
         };
     }
 
+    private static String kindShort(TeleportTracker.Kind k) {
+        return switch (k) {
+            case TO_YOU, OUT_TPA -> "TPA";
+            case YOU_TO_THEM, OUT_HERE -> "TPAHERE";
+            case OUT -> "TP";
+        };
+    }
+
+    private void mini(DrawContext c, int bx, int by, int bw, String text, int accent, int mouseX, int mouseY, Runnable action) {
+        boolean hover = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + BTN_H;
+        Theme.box(c, bx, by, bw, BTN_H, Theme.R_SMALL, Theme.withAlpha(accent, hover ? 0x60 : 0x30),
+                Theme.withAlpha(accent, hover ? 0xCC : 0x80));
+        c.drawText(tr, text, bx + (bw - tr.getWidth(text)) / 2, by + 2, hover ? Theme.BRIGHT : Theme.TEXT, false);
+        hits.add(new Hit(bx, by, bw, BTN_H, action, null));
+    }
+
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
-        heading(c, "Solicitudes recibidas", x, y + 2);
-        String count = shown.isEmpty() ? "Ninguna" : shown.size() + " pendiente" + (shown.size() == 1 ? "" : "s");
-        c.drawText(tr, count, x + w - tr.getWidth(count), y + 2, Theme.MUTED, false);
-        int listTop = y + 14;
-        long now = System.currentTimeMillis();
-        int cardsBottom;
-        if (shown.isEmpty()) {
-            // No box: just the text.
-            c.drawText(tr, "No hay solicitudes pendientes.", x + 8, listTop + 6, Theme.MUTED, false);
-            cardsBottom = listTop + 20;
+        hits.clear();
+        if (tab == 0) {
+            renderPending(c, mouseX, mouseY);
         } else {
-            int n = Math.min(MAX_CARDS, shown.size());
-            for (int i = 0; i < n; i++) {
-                TeleportTracker.Request r = shown.get(i);
-                int cy = listTop + i * (CARD + 3);
-                Theme.round(c, x, cy, w, CARD, Theme.R_CARD, Theme.CARD);
-                Theme.round(c, x + 3, cy + 5, 2, CARD - 10, 1, r.kind() == TeleportTracker.Kind.TO_YOU ? Theme.INFO : Theme.WARN);
-                int tx = x + 10;
-                PlayerListEntry entry = PlayerDirectory.entry(r.nick());
-                if (entry != null) {
-                    PlayerSkinDrawer.draw(c, entry.getSkinTextures(), x + 9, cy + 5, 16);
-                    tx = x + 30;
-                }
-                long age = (now - r.time()) / 1000;
-                c.drawText(tr, r.nick(), tx, cy + 4, Theme.TEXT, false);
-                c.drawText(tr, tr.trimToWidth(r.kind().label + " · hace " + age + "s", x + w - 134 - tx), tx, cy + 15,
-                        TeleportTracker.TIMEOUT_MS / 1000 - age <= 10 ? Theme.WARN : Theme.MUTED, false);
-            }
-            cardsBottom = listTop + n * (CARD + 3) - 3;
-            if (shown.size() > MAX_CARDS) {
-                c.drawText(tr, "+" + (shown.size() - MAX_CARDS) + " más", x + w - 40, cardsBottom + 2, Theme.MUTED, false);
-            }
+            renderHistory(c, mouseX, mouseY);
         }
-        int hy = cardsBottom + 8;
-        heading(c, "Historial", x, hy);
-        drawStatus(c, x + tr.getWidth("Historial") + 10, hy);
-        historyTop = hy + 12;
-        historyBottom = y + h - 26;
-        renderHistory(c, mouseX, mouseY);
+        drawStatusBox(c, x + 4, y + h - 12);
+    }
+
+    private void renderPending(DrawContext c, int mouseX, int mouseY) {
+        List<TeleportTracker.Request> shown = ChatUtilitiesCore.TELEPORTS.pending().reversed();
+        int hy = y + 28;
+        heading(c, "Solicitudes recibidas", x, hy);
+        c.fill(x, hy + 11, x + w, hy + 12, Theme.BORDER);
+        listTop = hy + 16;
+        if (shown.isEmpty()) {
+            c.drawText(tr, "No hay solicitudes pendientes.", x + 2, listTop + 4, Theme.FAINT, false);
+            return;
+        }
+        int bottom = y + h;
+        int visible = Math.max(1, (bottom - listTop) / (CARD + 3));
+        pendingScroll = Math.max(0, Math.min(pendingScroll, Math.max(0, shown.size() - visible)));
+        long now = System.currentTimeMillis();
+        int cy = listTop;
+        for (int i = pendingScroll; i < shown.size() && cy + CARD <= bottom; i++) {
+            TeleportTracker.Request r = shown.get(i);
+            Theme.round(c, x, cy, w - 6, CARD, Theme.R_CARD, Theme.CARD);
+            Theme.round(c, x + 3, cy + 5, 2, CARD - 10, 1, r.kind() == TeleportTracker.Kind.TO_YOU ? Theme.INFO : Theme.WARN);
+            PlayerSkinDrawer.draw(c, PlayerHeads.get(r.nick()), x + 9, cy + 6, 16);
+            int tx = x + 30;
+            int bx = x + w - 6 - 6 - 56;
+            int by = cy + (CARD - BTN_H) / 2;
+            mini(c, bx, by, 56, "Rechazar", Theme.DANGER, mouseX, mouseY, () -> respond(r, false));
+            mini(c, bx - 60, by, 56, "Aceptar", Theme.SUCCESS, mouseX, mouseY, () -> respond(r, true));
+            int textW = Math.max(0, bx - 60 - 8 - tx);
+            long age = (now - r.time()) / 1000;
+            c.drawText(tr, tr.trimToWidth(r.nick(), textW), tx, cy + 5, Theme.TEXT, false);
+            c.drawText(tr, tr.trimToWidth(r.kind().label + " · " + age + "s", textW), tx, cy + 16,
+                    TeleportTracker.TIMEOUT_MS / 1000 - age <= 10 ? Theme.WARN : Theme.MUTED, false);
+            hits.add(new Hit(x, cy, w - 6, CARD, null, r.nick()));
+            cy += CARD + 3;
+        }
+        scrollbar(c, x + w - 2, listTop, bottom, shown.size(), visible, pendingScroll);
     }
 
     private void renderHistory(DrawContext c, int mouseX, int mouseY) {
-        int boxH = historyBottom - historyTop;
-        if (boxH < ROW + 4) {
-            return;
-        }
-        c.fill(x, historyTop - 2, x + w, historyTop - 1, Theme.BORDER);
         List<TeleportTracker.Request> all = ChatUtilitiesCore.TELEPORTS.history();
+        int colTime = x + 4;
+        int colName = colTime + tr.getWidth("00/00 00:00") + 18;
+        int colKind = x + w * 55 / 100;
+        int right = x + w - 8;
+        // Column titles.
+        c.drawText(tr, "Fecha", colTime, y + 2, Theme.DIM, false);
+        c.drawText(tr, "Jugador", colName, y + 2, Theme.DIM, false);
+        c.drawText(tr, "Tipo", colKind, y + 2, Theme.DIM, false);
+        c.drawText(tr, "Estado", right - tr.getWidth("Estado"), y + 2, Theme.DIM, false);
+        c.fill(x, y + 13, x + w, y + 14, Theme.BORDER);
+        listTop = y + 17;
         if (all.isEmpty()) {
-            c.drawText(tr, "Aún no hay teletransportes en el historial.", x + 8, historyTop + 6, Theme.MUTED, false);
+            c.drawText(tr, "Aún no hay teletransportes.", colTime, listTop + 4, Theme.FAINT, false);
             return;
         }
-        int visible = (boxH - 4) / ROW;
-        scroll = Math.max(0, Math.min(scroll, Math.max(0, all.size() - visible)));
-        int ry = historyTop + 3;
+        int bottom = y + h;
+        int visible = Math.max(1, (bottom - listTop) / ROW);
+        historyScroll = Math.max(0, Math.min(historyScroll, Math.max(0, all.size() - visible)));
         LocalDate today = LocalDate.now();
-        for (int i = scroll; i < all.size() && i < scroll + visible; i++) {
+        int ry = listTop;
+        for (int i = historyScroll; i < all.size() && i < historyScroll + visible; i++) {
             TeleportTracker.Request r = all.get(i);
+            boolean hover = mouseX >= x && mouseX < x + w && mouseY >= ry && mouseY < ry + ROW;
+            if (hover) {
+                Theme.round(c, x, ry, w - 4, ROW, Theme.R_SMALL, Theme.CARD_HOVER);
+            } else if ((i & 1) == 1) {
+                Theme.round(c, x, ry, w - 4, ROW, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0x55));
+            }
+            int ty = ry + 3;
             Instant at = Instant.ofEpochMilli(r.time());
             boolean isToday = at.atZone(ZoneId.systemDefault()).toLocalDate().equals(today);
-            String time = (isToday ? TIME : DAY).format(at);
-            int tx = x + 6;
-            c.drawText(tr, time, tx, ry + 2, Theme.FAINT, false);
-            tx += tr.getWidth("00/00 00:00") + 6;
-            c.drawText(tr, r.kind().outgoing ? "↑" : "↓", tx, ry + 2, r.kind().outgoing ? Theme.INFO : Theme.WARN, false);
-            tx += 10;
-            c.drawText(tr, r.nick(), tx, ry + 2, Theme.TEXT, false);
-            tx += tr.getWidth(r.nick()) + 6;
-            String state = r.state().label;
-            int stateX = x + w - 8 - tr.getWidth(state);
-            c.drawText(tr, tr.trimToWidth(r.kind().label, Math.max(0, stateX - tx - 6)), tx, ry + 2, Theme.MUTED, false);
-            c.drawText(tr, state, stateX, ry + 2, stateColor(r.state()), false);
+            c.drawText(tr, (isToday ? TIME : DAY).format(at), colTime, ty, Theme.FAINT, false);
+            c.drawText(tr, r.kind().outgoing ? "↑" : "↓", colName - 11, ty,
+                    r.kind().outgoing ? Theme.INFO : Theme.WARN, false);
+            c.drawText(tr, tr.trimToWidth(r.nick(), colKind - colName - 6), colName, ty, Theme.TEXT, false);
+            c.drawText(tr, kindShort(r.kind()), colKind, ty, Theme.MUTED, false);
+            if (r.kind().outgoing && r.state().open()) {
+                // Your request is still waiting: cancel it from here.
+                mini(c, right - 44, ry + 1, 44, "Cancel", Theme.DANGER, mouseX, mouseY,
+                        () -> PlayerActions.cancelTp(r.nick(), this::status));
+            } else {
+                String state = r.state().label;
+                c.drawText(tr, state, right - tr.getWidth(state), ty, stateColor(r.state()), false);
+            }
+            String nick = r.nick();
+            hits.add(new Hit(x, ry, w - 4, ROW, () -> {
+                draft = nick;
+                tab = 0;
+                screen.relayout();
+            }, nick));
             ry += ROW;
         }
-        if (all.size() > visible) {
-            int trackH = boxH - 4;
-            int thumb = Math.max(8, trackH * visible / all.size());
-            int pos = (int) ((long) (trackH - thumb) * scroll / Math.max(1, all.size() - visible));
-            Theme.round(c, x + w - 4, historyTop + 2 + pos, 2, thumb, 1, Theme.BORDER_STRONG);
+        scrollbar(c, x + w - 2, listTop, bottom, all.size(), visible, historyScroll);
+    }
+
+    private void scrollbar(DrawContext c, int bx, int top, int bottom, int total, int visible, int scroll) {
+        if (total <= visible) {
+            return;
         }
+        int trackH = bottom - top;
+        int thumb = Math.max(8, trackH * visible / total);
+        int pos = (int) ((long) (trackH - thumb) * scroll / Math.max(1, total - visible));
+        Theme.round(c, bx, top + pos, 2, thumb, 1, Theme.BORDER_STRONG);
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double amount) {
-        if (mx >= x && mx < x + w && my >= historyTop && my < historyBottom) {
-            scroll -= (int) Math.signum(amount) * 2;
-            scroll = Math.max(0, scroll);
-            return true;
+    public boolean mouseClicked(double mx, double my, int button) {
+        // Buttons are added before their row, so the first match is the most specific one.
+        for (Hit hit : List.copyOf(hits)) {
+            if (mx < hit.x() || mx >= hit.x() + hit.w() || my < hit.y() || my >= hit.y() + hit.h()) {
+                continue;
+            }
+            if (button == 1 && hit.name() != null) {
+                openNameMenu(hit.name(), mx, my);
+                return true;
+            }
+            if (button == 0 && hit.action() != null) {
+                hit.action().run();
+                return true;
+            }
         }
         return false;
     }
 
     @Override
+    public boolean mouseScrolled(double mx, double my, double amount) {
+        if (my < listTop || my >= y + h || mx < x || mx >= x + w) {
+            return false;
+        }
+        int step = (int) Math.signum(amount);
+        if (tab == 0) {
+            pendingScroll = Math.max(0, pendingScroll - step);
+        } else {
+            historyScroll = Math.max(0, historyScroll - step * 3);
+        }
+        return true;
+    }
+
+    @Override
     public void renderOverlay(DrawContext c, int mouseX, int mouseY, float delta) {
-        picker.renderOverlay(c, tr, mouseX, mouseY);
+        if (picker != null) {
+            picker.renderOverlay(c, tr, mouseX, mouseY);
+        }
     }
 
     @Override
     public boolean overlayClicked(double mx, double my, int button) {
-        return picker.mouseClicked(mx, my);
+        return picker != null && picker.mouseClicked(mx, my);
     }
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
-        return picker.keyPressed(key);
+        return picker != null && picker.keyPressed(key);
     }
 }
