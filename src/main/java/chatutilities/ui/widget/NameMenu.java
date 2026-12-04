@@ -94,8 +94,8 @@ public final class NameMenu {
     }
 
     private static void box(DrawContext c, TextRenderer tr, int x, int y, int w, String label, int accent, boolean on) {
-        Theme.box(c, x, y, w, BTN_H, Theme.R_SMALL, Theme.withAlpha(accent, on ? 0x60 : 0x1C),
-                Theme.withAlpha(accent, on ? 0xCC : 0x60));
+        Theme.box(c, x, y, w, BTN_H, Theme.R_SMALL, on ? Theme.CARD_HOVER : Theme.withAlpha(Theme.BASE, 0x99),
+                on ? Theme.BORDER_STRONG : Theme.BORDER);
         c.drawText(tr, label, x + (w - tr.getWidth(label)) / 2, y + 4, on ? Theme.BRIGHT : Theme.MUTED, false);
     }
 

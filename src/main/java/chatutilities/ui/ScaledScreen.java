@@ -67,12 +67,20 @@ public abstract class ScaledScreen extends Screen {
 
     @Override
     public final boolean mouseReleased(double mx, double my, int button) {
-        return super.mouseReleased(mx / ui, my / ui, button);
+        return mouseReleasedScaled(mx / ui, my / ui, button);
+    }
+
+    protected boolean mouseReleasedScaled(double mx, double my, int button) {
+        return super.mouseReleased(mx, my, button);
     }
 
     @Override
     public final boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        return super.mouseDragged(mx / ui, my / ui, button, dx / ui, dy / ui);
+        return mouseDraggedScaled(mx / ui, my / ui, button, dx / ui, dy / ui);
+    }
+
+    protected boolean mouseDraggedScaled(double mx, double my, int button, double dx, double dy) {
+        return super.mouseDragged(mx, my, button, dx, dy);
     }
 
     @Override

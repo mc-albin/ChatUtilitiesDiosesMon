@@ -18,7 +18,8 @@ public enum QuickCommand {
     BAYAS("bayas", "bayas", "Abrir bayas"),
     HATCH("hatch", "hatch", "Eclosionar"),
     GTS("gts", "gts", "Abrir GTS"),
-    PV("pv", "pv", "Mochila");
+    PV("pv", "pv", "Mochila"),
+    ENDERCHEST("enderchest", "enderchest", "Cofre ender");
 
     public final String id;
     public final String command;

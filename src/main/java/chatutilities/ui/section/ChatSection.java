@@ -52,7 +52,7 @@ public class ChatSection extends Section {
     private static final String NO_RESULTS = "Sin resultados de búsqueda";
 
     private enum View {
-        GENERAL("General"), CLAN("Clan"), ALLY("Alianza"), PRIVATE("Privados"), RAIDS("Raids"), TRADE("Comercio");
+        GENERAL("General"), PRIVATE("Privados"), CLAN("Clan"), ALLY("Alianza"), TRADE("Comercio"), RAIDS("Raids");
 
         final String label;
 
@@ -78,6 +78,49 @@ public class ChatSection extends Section {
     /** Words typed in the search box; shared by every tab. */
     private String query = "";
     private View view = View.GENERAL;
+    /** Tab where "Respondiendo a…" was started, and the bar's place (x, y, w). */
+    private View replyView;
+    private int barX;
+    private int barY;
+    private int barW;
+    private static final int REPLY_H = 22;
+    /** Last clicked message and when, for double click to answer. */
+    private ChatEntry lastClicked;
+    private long lastClickAt;
+
+    /** A message of this tab is being answered. */
+    private boolean replying() {
+        return replyView == view && chatutilities.core.chat.Replies.replyTo() != null;
+    }
+
+    private void startReply(ChatEntry e) {
+        chatutilities.core.chat.Replies.setReplyTo(e);
+        replyView = view;
+        screen.relayout();
+        focusPending = true;
+    }
+
+    private void cancelReply() {
+        chatutilities.core.chat.Replies.setReplyTo(null);
+        replyView = null;
+        screen.relayout();
+    }
+    /** What the chat section had on screen last frame, so pings skip lines already in view. */
+    private static volatile View shownView;
+    private static volatile String shownTarget = "";
+    private static volatile long shownAt;
+
+    /** True while this line's conversation is open on screen in the panel. */
+    public static boolean viewing(chatutilities.core.chat.ChatEntry e) {
+        if (System.currentTimeMillis() - shownAt > 500L || shownView == null) {
+            return false;
+        }
+        return switch (e.type()) {
+            case CLAN -> shownView == (ChatLog.isAlly(e) ? View.ALLY : View.CLAN);
+            case PRIVATE_IN -> shownView == View.PRIVATE && shownTarget.equalsIgnoreCase(e.peer());
+            default -> false;
+        };
+    }
     private UiField input;
     private PlayerPicker picker;
     private String target = "";
@@ -284,21 +327,25 @@ public class ChatSection extends Section {
         int ix = x;
         int iw = w;
         picker = null;
+        int bar = replying() ? REPLY_H + 4 : 0;
         if (view == View.PRIVATE) {
             UiField name = add(new UiField(tr, x, y, PEERS, 16, "Nuevo chat…"));
             name.setText(pickerDraft);
             picker = new PlayerPicker(name, s -> pickerDraft = s, this::choose);
             ix = x + PEERS + 8;
             iw = w - PEERS - 8;
-            bubbles.setBounds(ix, y, iw, h - INPUT_H - 6);
+            bubbles.setBounds(ix, y, iw, h - INPUT_H - 6 - bar);
         } else if (view == View.RAIDS) {
             raids.build(tr, x, y, w, y + h - INPUT_H - 6, y + h);
             iw = w - RaidsPane.SIDE - 6;
         } else {
-            list().setBounds(x, y, w, h - INPUT_H - 6);
+            list().setBounds(x, y, w, h - INPUT_H - 6 - bar);
         }
+        barX = ix;
+        barW = iw;
+        barY = y + h - INPUT_H - 4 - REPLY_H;
         String hint = switch (view) {
-            case GENERAL, RAIDS, TRADE -> "Escribe en el chat o un /comando…";
+            case GENERAL, RAIDS, TRADE -> "Escribe en el chat\u2026";
             case CLAN -> "Mensaje para el clan…";
             case ALLY -> "Mensaje para la alianza…";
             case PRIVATE -> target.isEmpty() ? "Elige una conversación…" : "Mensaje para " + target + "…";
@@ -332,6 +379,10 @@ public class ChatSection extends Section {
             return;
         }
         nameMenu.close();
+        if (replyView != null && replyView != v) {
+            chatutilities.core.chat.Replies.setReplyTo(null);
+            replyView = null;
+        }
         view = v;
         list().toBottom();
         bubbles.toBottom();
@@ -428,6 +479,7 @@ public class ChatSection extends Section {
         if (text.isEmpty()) {
             return;
         }
+        boolean answer = replying();
         switch (view) {
             case GENERAL, RAIDS, TRADE -> {
                 if (text.startsWith("/")) {
@@ -439,7 +491,7 @@ public class ChatSection extends Section {
             }
             case CLAN, ALLY -> {
                 if (!ServerCommands.usable("clan")) {
-                    status("El servidor no te ofrece /clan (¿sin clan?).", Theme.DANGER);
+                    status("No tienes clan en este servidor.", Theme.DANGER);
                     return;
                 }
                 ServerCommands.send("clan chat " + text);
@@ -456,6 +508,12 @@ public class ChatSection extends Section {
         remember(text);
         input.setText("");
         list().toBottom();
+        if (answer) {
+            // The next own message in the chat carries the quote (only mod users see it).
+            chatutilities.core.chat.Replies.onSend();
+            replyView = null;
+            screen.relayout();
+        }
     }
 
     @Override
@@ -483,6 +541,9 @@ public class ChatSection extends Section {
 
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
+        shownView = view;
+        shownTarget = target;
+        shownAt = System.currentTimeMillis();
         long rev = ChatUtilitiesCore.LOG.revision();
         switch (view) {
             case GENERAL -> showFiltered(c, generalList, rev, ChatLog.Channel.GENERAL,
@@ -494,6 +555,22 @@ public class ChatSection extends Section {
             case RAIDS -> raids.render(c, mouseX, mouseY);
             case PRIVATE -> renderPrivate(c, mouseX, mouseY, rev);
         }
+        if (replying() && view != View.RAIDS) {
+            drawReplyBar(c, mouseX, mouseY);
+        }
+    }
+
+    /** "Respondiendo a Name" with the quoted text, above the message box, and a ✕ to cancel. */
+    private void drawReplyBar(DrawContext c, int mouseX, int mouseY) {
+        ChatEntry q = chatutilities.core.chat.Replies.replyTo();
+        Theme.box(c, barX, barY, barW, REPLY_H, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xE0), Theme.BORDER);
+        c.fill(barX + 1, barY + 2, barX + 3, barY + REPLY_H - 2, Theme.ACCENT);
+        c.drawText(tr, "Respondiendo a " + chatutilities.core.chat.Replies.author(q), barX + 8, barY + 3, Theme.ACCENT, false);
+        c.drawText(tr, tr.trimToWidth(chatutilities.core.chat.Replies.preview(q.body(), 200), barW - 30), barX + 8,
+                barY + 12, Theme.MUTED, false);
+        int cx = barX + barW - 16;
+        boolean on = mouseX >= cx && mouseX < cx + 12 && mouseY >= barY + 5 && mouseY < barY + 17;
+        c.drawText(tr, "\u2715", cx + 3, barY + 7, on ? Theme.BRIGHT : Theme.DIM, false);
     }
 
     private List<ChatEntry> filter(long rev, ChatLog.Channel channel, Predicate<ChatEntry> rule) {
@@ -584,7 +661,7 @@ public class ChatSection extends Section {
         String key = target;
         List<ChatEntry> entries = filter(rev, ChatLog.Channel.PRIVATE, e -> e.peer().equalsIgnoreCase(key));
         bubbles.setEmptyText(words().length > 0 ? NO_RESULTS : "");
-        bubbles.render(c, tr, filtered.get(view).key, entries);
+        bubbles.render(c, tr, filtered.get(view).key, entries, mouseX, mouseY);
     }
 
     // ---- player name menu (right click on a name) ----
@@ -646,6 +723,28 @@ public class ChatSection extends Section {
         }
         if (view == View.PRIVATE ? bubbles.clickJump(mx, my) : list().clickJump(mx, my)) {
             return true;
+        }
+        if (button == 0 && replying() && mx >= barX + barW - 18 && mx < barX + barW && my >= barY && my < barY + REPLY_H) {
+            cancelReply();
+            return true;
+        }
+        if (button == 0) {
+            ChatEntry r = view == View.PRIVATE ? bubbles.replyAt(mx, my) : list().replyAt(mx, my);
+            if (r != null) {
+                startReply(r);
+                return true;
+            }
+            // Double click on a message also answers it.
+            ChatEntry e = view == View.PRIVATE ? bubbles.entryAt(mx, my) : list().entryAt(mx, my);
+            long now = System.currentTimeMillis();
+            if (e != null && e == lastClicked && now - lastClickAt < 350L
+                    && chatutilities.core.chat.Replies.canReply(e)) {
+                lastClicked = null;
+                startReply(e);
+                return true;
+            }
+            lastClicked = e;
+            lastClickAt = now;
         }
         if (button == 1 && view != View.PRIVATE) {
             ChatEntry e = list().nameAt(mx, my);

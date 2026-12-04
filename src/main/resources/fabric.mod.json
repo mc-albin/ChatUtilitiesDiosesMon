@@ -8,6 +8,7 @@
     "iAlbin73"
   ],
   "license": "All-Rights-Reserved",
+  "icon": "assets/chatutilitiesdiosesmon/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [

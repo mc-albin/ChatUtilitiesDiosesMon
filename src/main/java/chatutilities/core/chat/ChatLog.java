@@ -178,6 +178,16 @@ public final class ChatLog {
 
     public synchronized void readClan() {
         unreadClan = 0;
+        clanReadAt = System.currentTimeMillis();
+    }
+
+    /** Last time the clan / alliance chat was on screen in the panel: older lines were read there. */
+    private volatile long clanReadAt;
+    private volatile long allyReadAt;
+
+    /** True if this clan line was already seen in the panel, so it needs no notice on screen. */
+    public boolean readInPanel(ChatEntry e) {
+        return e.time() <= (isAlly(e) ? allyReadAt : clanReadAt);
     }
 
     public synchronized int unreadAlly() {
@@ -186,6 +196,7 @@ public final class ChatLog {
 
     public synchronized void readAlly() {
         unreadAlly = 0;
+        allyReadAt = System.currentTimeMillis();
     }
 
     public synchronized long revision() {

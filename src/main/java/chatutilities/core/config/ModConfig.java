@@ -103,6 +103,82 @@ public final class ModConfig {
     public int quickSide = 0;
     /** Quick commands turned off by the player (QuickCommand ids). */
     public java.util.List<String> quickOff = new java.util.ArrayList<>();
+    /** Order of the quick commands chosen by dragging them (QuickCommand ids); missing ids go last. */
+    public java.util.List<String> quickOrder = new java.util.ArrayList<>();
+    /** Order of the panel sections (Section ids) and the ones turned off. */
+    public java.util.List<String> sectionOrder = new java.util.ArrayList<>();
+    public java.util.List<String> sectionOff = new java.util.ArrayList<>();
+    /** Panel moved with the right mouse button: offset from its centred place, in panel pixels. */
+    public int panelDX = 0;
+    public int panelDY = 0;
+    /** Quick command dock and section dock: offset from their default place and orientation. */
+    public int quickDX = 0;
+    public int quickDY = 0;
+    public int secDX = 0;
+    public int secDY = 0;
+    /** 0 = as the layout says, 1 = vertical, 2 = horizontal. */
+    public int quickOrient = 0;
+    public int secOrient = 0;
+    /** Trade posts (the Comercio filter of the chat) and raid posts from players who have a raid. */
+    public String soundTrade = "NONE";
+    public int volumeTrade = 60;
+    public String soundRaidOffer = "NONE";
+    public int volumeRaidOffer = 60;
+    /** Breeding: notices (started, collected, hatched), the egg-ready notice in the centre and the timers. */
+    public boolean breedNotices = true;
+    public boolean eggReadyNotice = true;
+    public boolean breedTimer = true;
+    public String soundBreed = "CHIME";
+    public int volumeBreed = 60;
+    public String soundEgg = "LEVEL";
+    public int volumeEgg = 70;
+    public float breedX = 0.99f;
+    public float breedY = 0.65f;
+    public float timerX = 0.005f;
+    /** Own size of every notice, 0.5..2 (the editor's corner handle). */
+    public float frScale = 1f;
+    public float pendScale = 1f;
+    public float breedScale = 1f;
+    public float legScale = 1f;
+    public float eggScale = 1f;
+    public float timerScale = 1f;
+    /** "Only heads" clan viewer: its own position, apart from the full messages. */
+    public float headsX = 0.01f;
+    public float headsY = 0.62f;
+    /** Legendary spawn notice: on/off, sound and position. */
+    public boolean legendNotice = true;
+    public String soundLegend = "BIG_BELL";
+    public int volumeLegend = 70;
+    public float legX = 0.5f;
+    public float legY = 0.12f;
+    /** Clan home names read from the server's /clan home menu the last time it was opened. */
+    public java.util.List<String> clanHomes = new java.util.ArrayList<>();
+    /** The player's own groups of homes: a name, the tab (0 own homes, 1 clan) and the homes in order. */
+    public java.util.List<HomeCategory> homeCats = new java.util.ArrayList<>();
+    /** Protection id (upper case) to the alias set for it, as the server confirmed it. */
+    public java.util.Map<String, String> protAliases = new java.util.HashMap<>();
+    /** Last protection list the server sent: "ID|owner(1/0)|x|y|z|size", kept between sessions. */
+    public java.util.List<String> protList = new java.util.ArrayList<>();
+    /** Icon chosen by the player: "home:name", "clan:name" or "prot:ID" to an item id. */
+    public java.util.Map<String, String> icons = new java.util.HashMap<>();
+
+    public static class HomeCategory {
+        public String name = "";
+        public int tab;
+        public java.util.List<String> homes = new java.util.ArrayList<>();
+
+        public HomeCategory() {
+        }
+
+        public HomeCategory(String name, int tab) {
+            this.name = name;
+            this.tab = tab;
+        }
+    }
+    /** "Huevo listo" notice, in the middle of the screen by default. */
+    public float eggX = 0.5f;
+    public float eggY = 0.4f;
+    public float timerY = 0.01f;
 
     public static ModConfig get() {
         return instance;
@@ -152,6 +228,30 @@ public final class ModConfig {
         clanY = d.clanY;
         frX = d.frX;
         frY = d.frY;
+        breedX = d.breedX;
+        breedY = d.breedY;
+        timerX = d.timerX;
+        timerY = d.timerY;
+        eggX = d.eggX;
+        eggY = d.eggY;
+        legX = d.legX;
+        legY = d.legY;
+        headsX = d.headsX;
+        headsY = d.headsY;
+    }
+
+    /** Panel and docks back to their default places, orientation and order. */
+    public void resetPanel() {
+        panelDX = 0;
+        panelDY = 0;
+        quickDX = 0;
+        quickDY = 0;
+        secDX = 0;
+        secDY = 0;
+        quickOrient = 0;
+        secOrient = 0;
+        quickOrder = new java.util.ArrayList<>();
+        sectionOrder = new java.util.ArrayList<>();
     }
 
     public void sanitize() {
@@ -197,6 +297,63 @@ public final class ModConfig {
         if (quickOff == null) {
             quickOff = new java.util.ArrayList<>();
         }
+        if (quickOrder == null) {
+            quickOrder = new java.util.ArrayList<>();
+        }
+        if (sectionOrder == null) {
+            sectionOrder = new java.util.ArrayList<>();
+        }
+        if (sectionOff == null) {
+            sectionOff = new java.util.ArrayList<>();
+        }
+        quickOrient = Math.max(0, Math.min(2, quickOrient));
+        secOrient = Math.max(0, Math.min(2, secOrient));
+        volumeTrade = Math.max(0, Math.min(100, volumeTrade));
+        volumeRaidOffer = Math.max(0, Math.min(100, volumeRaidOffer));
+        volumeBreed = Math.max(0, Math.min(100, volumeBreed));
+        volumeEgg = Math.max(0, Math.min(100, volumeEgg));
+        breedX = clamp01(breedX);
+        breedY = clamp01(breedY);
+        timerX = clamp01(timerX);
+        eggX = clamp01(eggX);
+        legX = clamp01(legX);
+        headsX = clamp01(headsX);
+        headsY = clamp01(headsY);
+        frScale = clampScale(frScale);
+        pendScale = clampScale(pendScale);
+        breedScale = clampScale(breedScale);
+        legScale = clampScale(legScale);
+        eggScale = clampScale(eggScale);
+        timerScale = clampScale(timerScale);
+        legY = clamp01(legY);
+        volumeLegend = Math.max(0, Math.min(100, volumeLegend));
+        if (icons == null) {
+            icons = new java.util.HashMap<>();
+        }
+        if (protList == null) {
+            protList = new java.util.ArrayList<>();
+        }
+        if (protAliases == null) {
+            protAliases = new java.util.HashMap<>();
+        }
+        if (homeCats == null) {
+            homeCats = new java.util.ArrayList<>();
+        }
+        homeCats.removeIf(java.util.Objects::isNull);
+        for (HomeCategory hc : homeCats) {
+            if (hc.name == null) {
+                hc.name = "";
+            }
+            if (hc.homes == null) {
+                hc.homes = new java.util.ArrayList<>();
+            }
+            hc.tab = hc.tab >= 0 && hc.tab <= 2 ? hc.tab : 0;
+        }
+        if (clanHomes == null) {
+            clanHomes = new java.util.ArrayList<>();
+        }
+        eggY = clamp01(eggY);
+        timerY = clamp01(timerY);
         customAccent &= 0xFFFFFF;
         customBase &= 0xFFFFFF;
     }

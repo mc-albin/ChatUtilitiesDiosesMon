@@ -84,9 +84,79 @@ public final class HudOverlay {
         return rect(cfg.tpX, cfg.tpY, tpBoxW(), tpBoxH(), sw, sh);
     }
 
+    /** On-screen size of a one-line notice at scale {@code s}. */
+    public static int noticeW(float s) {
+        return Math.round(toastW() * s);
+    }
+
+    public static int noticeH(float s) {
+        return Math.round(TOAST_H * s);
+    }
+
     public static int[] friendRect(int sw, int sh) {
         ModConfig cfg = ModConfig.get();
-        return rect(cfg.frX, cfg.frY, toastBoxW(), toastBoxH(), sw, sh);
+        return rect(cfg.frX, cfg.frY, noticeW(cfg.frScale), noticeH(cfg.frScale), sw, sh);
+    }
+
+    public static int[] legendRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.legX, cfg.legY, noticeW(cfg.legScale), noticeH(cfg.legScale), sw, sh);
+    }
+
+    private static ItemStack legendIcon;
+
+    public static ItemStack legendIcon() {
+        if (legendIcon == null) {
+            var item = net.minecraft.registry.Registries.ITEM.get(net.minecraft.util.Identifier.of("cobblemon", "master_ball"));
+            legendIcon = new ItemStack(item == Items.AIR ? Items.NETHER_STAR : item);
+        }
+        return legendIcon;
+    }
+
+    private static final java.util.Map<String, ItemStack> POKEMON_ICONS = new java.util.HashMap<>();
+
+    /**
+     * The Pokémon itself as an icon (Cobblemon's own pokemon_model item, the same one its menus
+     * use), or the Master Ball when the name is not a species Cobblemon knows.
+     */
+    public static ItemStack pokemonIcon(String name) {
+        String full = name == null ? "" : name.strip();
+        ItemStack found = speciesIcon(full);
+        if (found == null && full.contains(" ")) {
+            // "Zapdos de Galar" and the like: the first word is the species.
+            found = speciesIcon(full.substring(0, full.indexOf(' ')));
+        }
+        return found == null ? legendIcon() : found;
+    }
+
+    private static ItemStack speciesIcon(String name) {
+        String key = name.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        if (key.isEmpty()) {
+            return null;
+        }
+        ItemStack icon = POKEMON_ICONS.computeIfAbsent(key, k -> {
+            try {
+                Class<?> species = Class.forName("com.cobblemon.mod.common.api.pokemon.PokemonSpecies");
+                Object sp = species.getMethod("getByName", String.class).invoke(null, k);
+                if (sp == null) {
+                    return ItemStack.EMPTY;
+                }
+                Class<?> item = Class.forName("com.cobblemon.mod.common.item.PokemonItem");
+                Object companion = item.getField("Companion").get(null);
+                Class<?> spClass = Class.forName("com.cobblemon.mod.common.pokemon.Species");
+                Object stack = companion.getClass().getMethod("from", spClass, String[].class)
+                        .invoke(companion, sp, new String[0]);
+                return stack instanceof ItemStack s ? s : ItemStack.EMPTY;
+            } catch (Throwable t) {
+                return ItemStack.EMPTY;
+            }
+        });
+        return icon.isEmpty() ? null : icon;
+    }
+
+    public static int[] breedRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.breedX, cfg.breedY, noticeW(cfg.breedScale), noticeH(cfg.breedScale), sw, sh);
     }
 
     public static int[] msgRect(int sw, int sh) {
@@ -123,14 +193,24 @@ public final class HudOverlay {
 
     public static int[] pendingRect(int sw, int sh, int w) {
         ModConfig cfg = ModConfig.get();
-        return rect(cfg.pendX, cfg.pendY, w, PEND_H, sw, sh);
+        return rect(cfg.pendX, cfg.pendY, Math.round(w * cfg.pendScale), Math.round(PEND_H * cfg.pendScale), sw, sh);
     }
 
     /**
      * Box with slightly rounded corners, the head of the newest sender and "3 privados pendientes \u00b7 G"; a thin
      * pulsing bar on the left draws the eye.
      */
-    public static void drawPending(DrawContext c, TextRenderer tr, int x, int y, int count, String sender, float alpha) {
+    public static void drawPending(DrawContext c, TextRenderer tr, int px, int py, int count, String sender, float alpha) {
+        var pm = c.getMatrices();
+        pm.push();
+        pm.translate(px, py, 0);
+        float ps = ModConfig.get().pendScale;
+        pm.scale(ps, ps, 1f);
+        drawPendingAt(c, tr, 0, 0, count, sender, alpha);
+        pm.pop();
+    }
+
+    private static void drawPendingAt(DrawContext c, TextRenderer tr, int x, int y, int count, String sender, float alpha) {
         int a = Math.round(alpha * 255);
         int w = pendingW(tr, count);
         int color = MessageType.PRIVATE_IN.color;
@@ -257,9 +337,39 @@ public final class HudOverlay {
             String key = panelKey == null ? "" : " \u00b7 Pulsa " + panelKey.getBoundKeyLocalizedText().getString();
             String title = who.isEmpty() ? "AMIGOS \u00b7 AVISO" : "SOLICITUD DE AMISTAD";
             String line = (who.isEmpty() ? "Tu cuenta entr\u00f3 desde otro equipo" : who + " quiere ser tu amigo") + key;
-            drawSlideToast(c, mc.textRenderer, r[0], r[1], toastW(), toastScale(), who.isEmpty() ? Theme.WARN : FRIEND_COLOR,
+            drawSlideToast(c, mc.textRenderer, r[0], r[1], toastW(), cfg.frScale, who.isEmpty() ? Theme.WARN : FRIEND_COLOR,
                     title, line, who, now - frAt, frWindow);
         }
+
+        // Legendary spawn: stays a little longer than the other notices.
+        ChatUtilitiesCore.Legend lg = ChatUtilitiesCore.lastLegend;
+        long lgWindow = window + 6_000L;
+        if (cfg.legendNotice && lg != null && now - lg.at() < lgWindow + 3_000L) {
+            int[] r = legendRect(sw, sh);
+            String title = "\u00a1LEGENDARIO!";
+            String line = lg.pokemon() + " \u00b7 " + lg.biome();
+            long life = life(Layout.of(mc.textRenderer, title, line, toastW()), lgWindow);
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.legScale, MessageType.LEGENDARY.color, title, line, "",
+                    now - lg.at(), life, pokemonIcon(lg.pokemon()));
+        }
+
+        // Breeding notice (started, eggs waiting, collected, hatched).
+        chatutilities.core.breeding.Breeding.Notice bn = chatutilities.core.breeding.Breeding.notice();
+        if (cfg.breedNotices && bn != null && now - bn.at() < window + 2_000L) {
+            int[] r = breedRect(sw, sh);
+            ItemStack icon = switch (bn.kind()) {
+                case HATCHED -> new ItemStack(Items.EGG);
+                case COLLECTED, READY_MANY -> chatutilities.ui.Icons.eggReady();
+                default -> chatutilities.ui.Icons.pasture();
+            };
+            long life = life(Layout.of(mc.textRenderer, bn.title(), bn.line(), toastW()), window);
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, bn.title(), bn.line(), "",
+                    now - bn.at(), life, icon);
+        }
+        if (cfg.breedTimer) {
+            drawBreedTimer(c, mc.textRenderer, sw, sh, false);
+        }
+        renderEggReady(c, mc.textRenderer, sw, sh, now);
 
         int pendingCount = ChatUtilitiesCore.LOG.unreadPrivate();
         if (cfg.pendingPill && pendingCount > 0) {
@@ -267,6 +377,124 @@ public final class HudOverlay {
             drawPending(c, mc.textRenderer, r[0], r[1], pendingCount, pendingSender(), 1f);
         }
 
+    }
+
+
+
+    // ---- breeding timers: one short line per slot, top left by default ----
+
+    private static final int TIMER_LINE = 18;
+
+    private static List<String[]> timerLines(boolean preview) {
+        List<String[]> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        if (preview) {
+            out.add(new String[]{"1", "12:34", "0"});
+            out.add(new String[]{"2", "Listo", "1"});
+            return out;
+        }
+        for (chatutilities.core.breeding.Breeding.Slot s : chatutilities.core.breeding.Breeding.slots()) {
+            boolean ready = s.ready() || s.left(now) == 0;
+            out.add(new String[]{Integer.toString(s.index() + 1),
+                    ready ? "Listo" : chatutilities.core.breeding.Breeding.format(s.left(now)), ready ? "1" : "0"});
+        }
+        return out;
+    }
+
+    /** Size of the timer box for {@code lines} lines. */
+    public static int[] timerSize(TextRenderer tr, int lines) {
+        int w = 4 + 16 + 4 + tr.getWidth("00:00") + 6;
+        return new int[]{w, 3 + Math.max(1, lines) * TIMER_LINE + 1};
+    }
+
+    public static int[] timerRect(int sw, int sh, int w, int h) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.timerX, cfg.timerY, w, h, sw, sh);
+    }
+
+    /** One row per slot: the egg sprite (breeding or ready) and "12:34" or "Listo"; hidden when no slot is breeding. */
+    public static void drawBreedTimer(DrawContext c, TextRenderer tr, int sw, int sh, boolean preview) {
+        List<String[]> lines = timerLines(preview);
+        if (lines.isEmpty()) {
+            return;
+        }
+        int[] size = timerSize(tr, lines.size());
+        float ts = ModConfig.get().timerScale;
+        int[] r = timerRect(sw, sh, Math.round(size[0] * ts), Math.round(size[1] * ts));
+        var tm = c.getMatrices();
+        tm.push();
+        tm.translate(r[0], r[1], 0);
+        tm.scale(ts, ts, 1f);
+        int x = 0;
+        int y = 0;
+        Theme.box(c, x, y, size[0], size[1], Theme.R_PANEL, Theme.withAlpha(Theme.BASE, 0xB8),
+                Theme.withAlpha(Theme.EDGE, 0x55));
+        int ly = y + 3;
+        for (String[] l : lines) {
+            boolean ready = l[2].equals("1");
+            c.drawItem(ready ? chatutilities.ui.Icons.eggReady() : chatutilities.ui.Icons.eggBreeding(), x + 4, ly + 1);
+            c.drawText(tr, l[1], x + 24, ly + 5, ready ? Theme.ACCENT : Theme.TEXT, true);
+            ly += TIMER_LINE;
+        }
+        tm.pop();
+    }
+
+    /** "\u00a1Huevo listo!" in the middle of the screen, small, for 4 seconds. */
+    private static final String EGG_TITLE = "\u00a1Huevo listo!";
+    private static final String EGG_LINE = "Rec\u00f3gelo en la guarder\u00eda";
+    public static final int EGG_H = 28;
+
+    public static int eggW(TextRenderer tr) {
+        return Math.max(tr.getWidth(EGG_TITLE), tr.getWidth(EGG_LINE)) + 36;
+    }
+
+    public static int[] eggRect(TextRenderer tr, int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.eggX, cfg.eggY, Math.round(eggW(tr) * cfg.eggScale), Math.round(EGG_H * cfg.eggScale), sw, sh);
+    }
+
+    /** The "Huevo listo" box at (x, y) with the given opacity (also the editor preview). */
+    public static void drawEggBox(DrawContext c, TextRenderer tr, int ex, int ey, float alpha) {
+        var em = c.getMatrices();
+        em.push();
+        em.translate(ex, ey, 0);
+        float es = ModConfig.get().eggScale;
+        em.scale(es, es, 1f);
+        drawEggAt(c, tr, 0, 0, alpha);
+        em.pop();
+    }
+
+    private static void drawEggAt(DrawContext c, TextRenderer tr, int x, int y, float alpha) {
+        int a = (int) (alpha * 255);
+        int w = eggW(tr);
+        int h = EGG_H;
+        Theme.round(c, x + 1, y + 2, w, h, Theme.R_PANEL, Theme.withAlpha(0, (int) (a * 0.3f)));
+        Theme.box(c, x, y, w, h, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, (int) (a * 0.92f)),
+                Theme.withAlpha(Theme.EDGE, (int) (a * 0.34f)));
+        if (alpha > 0.4f) {
+            c.drawItem(chatutilities.ui.Icons.eggReady(), x + 7, y + 6);
+        }
+        if (a >= 30) {
+            c.drawText(tr, EGG_TITLE, x + 28, y + 5, Theme.withAlpha(Theme.ACCENT, a), false);
+            c.drawText(tr, EGG_LINE, x + 28, y + 16, Theme.withAlpha(Theme.MUTED, a), false);
+        }
+    }
+
+    private static void renderEggReady(DrawContext c, TextRenderer tr, int sw, int sh, long now) {
+        long at = chatutilities.core.breeding.Breeding.eggReadyAt();
+        long life = 4_000L;
+        if (at <= 0 || now - at > life || !ModConfig.get().eggReadyNotice) {
+            return;
+        }
+        long age = now - at;
+        float in = easeOut(age / 250f);
+        float out = Math.min(1f, (life - age) / 500f);
+        float alpha = Math.max(0f, Math.min(in, out));
+        if (alpha < 0.03f) {
+            return;
+        }
+        int[] r = eggRect(tr, sw, sh);
+        drawEggBox(c, tr, r[0], r[1] - Math.round((1f - in) * 8f), alpha);
     }
 
     public static String stars(int n) {
@@ -457,13 +685,15 @@ public final class HudOverlay {
             // forgetting old entries below can never bring a message back (that caused a loop).
             // Your own clan/alliance messages are never shown on screen (only in the panel).
             boolean mine = e.fromMe() || e.sender().equalsIgnoreCase(ChatUtilitiesCore.self());
-            if (!mine && e.time() >= clanSince && now - e.time() < 30_000L && clanSeen.add(e)) {
+            if (!mine && e.time() >= clanSince && now - e.time() < 30_000L
+                    && !ChatUtilitiesCore.LOG.readInPanel(e) && clanSeen.add(e)) {
                 clanWaiting.add(e);
             }
         }
         clanSeen.removeIf(e -> now - e.time() > 120_000L);
         clanWaiting.removeIf(e -> now - e.time() > 60_000L);
-        clanShown.removeIf(s -> now - s.shownAt > clanLife(tr, s, width));
+        clanShown.removeIf(s -> now - s.shownAt > clanLife(tr, s, width) || ChatUtilitiesCore.LOG.readInPanel(s.entry));
+        clanWaiting.removeIf(ChatUtilitiesCore.LOG::readInPanel);
         while (!clanWaiting.isEmpty() && clanShown.size() < max) {
             clanShown.add(new Shown(clanWaiting.poll(), now));
         }
@@ -539,9 +769,16 @@ public final class HudOverlay {
     private static void updateClanHeads(long now) {
         for (ChatEntry e : ChatUtilitiesCore.LOG.tail(ChatLog.Channel.CLAN, 20)) {
             boolean mine = e.fromMe() || e.sender().equalsIgnoreCase(ChatUtilitiesCore.self());
-            if (!mine && e.time() >= clanSince && now - e.time() < 30_000L && clanSeen.add(e)) {
+            if (!mine && e.time() >= clanSince && now - e.time() < 30_000L
+                    && !ChatUtilitiesCore.LOG.readInPanel(e) && clanSeen.add(e)) {
                 boolean ally = ChatLog.isAlly(e);
-                clanHeads.computeIfAbsent(e.sender(), k -> new int[]{0, ally ? 1 : 0})[0]++;
+                // The newest sender goes to the end, so it is drawn on top of the pile.
+                int[] v = clanHeads.remove(e.sender());
+                if (v == null) {
+                    v = new int[]{0, ally ? 1 : 0};
+                }
+                v[0]++;
+                clanHeads.put(e.sender(), v);
                 clanHeadsLast = now;
             }
         }
@@ -554,16 +791,37 @@ public final class HudOverlay {
         }
     }
 
+    /** Heads drawn in the pile at most, and how far each one sits from the next. */
+    private static final int PILE = 3;
+    private static final int PILE_STEP = 4;
+
+    /** Size of the heads pile (with room for the count), after the clan scale. */
+    public static int[] headsSize() {
+        float scale = clanScale();
+        int size = Math.round(HEAD * scale);
+        int step = Math.round(PILE_STEP * scale);
+        return new int[]{size + (PILE - 1) * step + 6 + Math.round(10 * scale), size + (PILE - 1) * step + 6};
+    }
+
+    public static int[] headsRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        int[] s = headsSize();
+        if (cfg.clanAttach) {
+            int[] c = clanRect(sw, sh);
+            return new int[]{c[0], Math.max(0, c[1] + clanHeight() - s[1])};
+        }
+        return rect(cfg.headsX, cfg.headsY, s[0], s[1], sw, sh);
+    }
+
     /**
-     * Clan viewer without the messages: one head per player who wrote, with a count of how many
-     * messages you have not read yet; allied clans get a blue frame.
+     * Clan viewer without the messages: the heads of who wrote, piled one on top of the other with
+     * the newest sender on top, and one number with all the messages not read yet.
      */
     public static void drawClanHeads(DrawContext c, TextRenderer tr, int sw, int sh, boolean preview) {
         float scale = clanScale();
         int size = Math.round(HEAD * scale);
-        int gap = Math.max(3, Math.round(5 * scale));
-        int[] r = clanRect(sw, sh);
-        int y = r[1] + clanHeight() - size - 2;
+        int step = Math.round(PILE_STEP * scale);
+        int[] r = headsRect(sw, sh);
         java.util.List<java.util.Map.Entry<String, int[]>> list = new ArrayList<>();
         float alpha = 1f;
         if (preview) {
@@ -581,21 +839,34 @@ public final class HudOverlay {
             return;
         }
         int a = Math.round(alpha * 255);
-        int x = r[0] + 2;
-        int w = list.size() * (size + gap) + 4;
-        Theme.round(c, x - 3, y - 3, w, size + 6, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, (int) (a * 0.7f)));
+        int total = 0;
         for (var e : list) {
+            total += e.getValue()[0];
+        }
+        int from = Math.max(0, list.size() - PILE);
+        int shown = list.size() - from;
+        // Older heads sit lower-left, the newest on top at the upper right of the pile.
+        int baseX = r[0] + 3;
+        int baseY = r[1] + 3 + (PILE - 1) * step;
+        int topX = baseX + (shown - 1) * step;
+        int topY = baseY - (shown - 1) * step;
+        for (int i = from; i < list.size(); i++) {
+            var e = list.get(i);
+            int k = i - from;
+            int hx = baseX + k * step;
+            int hy = baseY - k * step;
             int color = e.getValue()[1] == 1 ? ALLY_COLOR : MessageType.CLAN.color;
-            Theme.outline(c, x - 1, y - 1, size + 2, size + 2, 2, Theme.withAlpha(color, a));
+            Theme.round(c, hx - 2, hy - 2, size + 4, size + 4, 2, Theme.withAlpha(Theme.BASE, (int) (a * 0.85f)));
+            Theme.outline(c, hx - 1, hy - 1, size + 2, size + 2, 2, Theme.withAlpha(color, a));
             if (alpha < 1f) {
                 c.setShaderColor(1f, 1f, 1f, alpha);
             }
-            PlayerSkinDrawer.draw(c, skinOf(e.getKey()), x, y, size);
+            PlayerSkinDrawer.draw(c, skinOf(e.getKey()), hx, hy, size);
             c.setShaderColor(1f, 1f, 1f, 1f);
-            if (a > 60) {
-                Theme.badge(c, tr, x + size + 3, y - 4, e.getValue()[0], color);
-            }
-            x += size + gap;
+        }
+        if (a > 60) {
+            int color = list.get(list.size() - 1).getValue()[1] == 1 ? ALLY_COLOR : MessageType.CLAN.color;
+            Theme.badge(c, tr, topX + size + 2, topY - 4, total, color);
         }
     }
 
@@ -717,6 +988,12 @@ public final class HudOverlay {
     /** Same as {@link #drawSlideToast} with an exact life (the clan feed shortens it when replaced). */
     static void drawNotice(DrawContext c, TextRenderer tr, int x, int y, int fullW, float scale, int accent,
                            String title, String line, String head, long age, long lifeMs) {
+        drawNotice(c, tr, x, y, fullW, scale, accent, title, line, head, age, lifeMs, null);
+    }
+
+    /** Notice with an item icon in place of the head when {@code icon} is given. */
+    static void drawNotice(DrawContext c, TextRenderer tr, int x, int y, int fullW, float scale, int accent,
+                           String title, String line, String head, long age, long lifeMs, ItemStack icon) {
         Layout l = Layout.of(tr, title, line, fullW);
         if (age < 0 || age > lifeMs) {
             return;
@@ -740,7 +1017,19 @@ public final class HudOverlay {
         if (an.open() > 0.05f) {
             Theme.round(c, 3, 7, 2, h - 14, 1, Theme.withAlpha(accent, (int) (a * an.open())));
         }
-        drawHead(c, head, 16, 16, 16, an.headScale(), an.headAlpha());
+        if (icon != null) {
+            if (an.headAlpha() > 0.4f) {
+                var mm = c.getMatrices();
+                mm.push();
+                float hs = Math.min(1f, an.headScale());
+                mm.translate(16 - 8 * hs, 16 - 8 * hs, 0);
+                mm.scale(hs, hs, 1f);
+                c.drawItem(icon, 0, 0);
+                mm.pop();
+            }
+        } else {
+            drawHead(c, head, 16, 16, 16, an.headScale(), an.headAlpha());
+        }
         int textAlpha = (int) (255 * an.textAlpha());
         if (textAlpha >= 20 && w - 8 - TEXT_X > 4) {
             clip(c, x, y, scale, 0, 0, w - 4, h);
@@ -776,7 +1065,12 @@ public final class HudOverlay {
         Theme.box(c, 0, 0, w, l.height(), Theme.R_PANEL, Theme.withAlpha(Theme.BASE, (int) (a * 0.88f)),
                 Theme.withAlpha(Theme.EDGE, (int) (a * 0.34f)));
         Theme.round(c, 3, 7, 2, l.height() - 14, 1, Theme.withAlpha(accent, a));
-        drawHead(c, head, 16, 16, 16, 1f, alpha);
+        if (head != null && head.startsWith("#item:")) {
+            c.drawItem(head.endsWith("legend") ? pokemonIcon("suicune") : head.endsWith("egg") ? new ItemStack(Items.EGG)
+                    : chatutilities.ui.Icons.pasture(), 8, 8);
+        } else {
+            drawHead(c, head, 16, 16, 16, 1f, alpha);
+        }
         if (a >= 30) {
             int ly = 7;
             for (OrderedText o : l.title()) {

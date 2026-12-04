@@ -219,6 +219,11 @@ public final class FriendsService {
         }
     }
 
+    /** The game server greeted this player after login. */
+    public static boolean loggedIn() {
+        return loggedIn;
+    }
+
     /** Inside DiosesMon but still in the login room. */
     public static boolean awaitingLogin() {
         return !loggedIn && inDiosesMon();
@@ -567,6 +572,13 @@ public final class FriendsService {
                     notice = new Notice(name + " (amigo) quiere unirse a tu raid.", false, System.currentTimeMillis());
                 });
             }
+            case "reply" -> {
+                String from = s(m, "from");
+                String h = s(m, "h");
+                String qs = s(m, "qs");
+                String qh = s(m, "qh");
+                mc.execute(() -> chatutilities.core.chat.Replies.onMeta(from, h, qs, qh));
+            }
             case "info", "err" -> notice = new Notice(s(m, "text"), t.equals("err"), System.currentTimeMillis());
             default -> {
             }
@@ -671,6 +683,23 @@ public final class FriendsService {
         String text = message.toString();
         IO.execute(() -> sendNow(w, text));
         return true;
+    }
+
+    /**
+     * Fingerprint of a reply for the other mod users: who answered, the hash of the message and
+     * the author and hash of the quoted one. No text. Silent when not connected.
+     */
+    public static void reply(String h, String quotedSender, String qh) {
+        WebSocket w = socket;
+        if (w == null) {
+            return;
+        }
+        JsonObject o = msg("reply");
+        o.addProperty("h", h);
+        o.addProperty("qs", quotedSender);
+        o.addProperty("qh", qh);
+        String text = o.toString();
+        IO.execute(() -> sendNow(w, text));
     }
 
     private static JsonObject msg(String type) {

@@ -121,7 +121,7 @@ final class RaidsPane {
 
     private boolean check() {
         if (!ServerCommands.usable("raids")) {
-            owner.status("El servidor no ofrece /raids.", Theme.DANGER);
+            owner.status("Las raids no est\u00e1n disponibles aqu\u00ed.", Theme.DANGER);
             return false;
         }
         return true;

@@ -31,6 +31,16 @@ public final class ChatUtilitiesCore {
     /** Last notification events, read by the HUD. */
     public static volatile long lastTpNotice;
     public static volatile ChatEntry lastMessageNotice;
+
+    /** Last legendary spawn: species, biome and when it was announced. */
+    public record Legend(String pokemon, String biome, long at) {
+    }
+
+    public static volatile Legend lastLegend;
+    /** "... Apareció un nuevo Pokémon Legendario Suicune en el bioma Llanura." (verified in logs) */
+    private static final java.util.regex.Pattern LEGEND_SPAWN = java.util.regex.Pattern.compile(
+            "Apareci[oó]\\s+un\\s+nuevo\\s+Pok[eé]mon\\s+Legendario\\s+(.+?)\\s+en\\s+el\\s+bioma\\s+(.+?)\\s*\\.?$",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
     public static volatile long lastMessageNoticeAt;
 
     /** Short floating confirmation for quick actions (AFK / FEED), from the server's reply. */
@@ -80,6 +90,8 @@ public final class ChatUtilitiesCore {
         TELEPORTS.onCommand(command, now);
         PAYS.onCommand(command, now);
         chatutilities.core.info.ServerLookups.onCommand(command, now);
+        chatutilities.core.info.Protections.onCommand(command, now);
+        chatutilities.ui.section.HomesSection.onCommand(command, now);
     }
 
     public static String self() {
@@ -100,7 +112,18 @@ public final class ChatUtilitiesCore {
         checkQuickReply(clean, now);
         PAYS.onLine(clean, now);
         chatutilities.core.info.ServerLookups.onLine(clean, now);
+        chatutilities.core.info.Protections.onLine(clean, now);
         chatutilities.core.friends.FriendsService.onServerLine(clean);
+        chatutilities.core.breeding.Breeding.onLine(clean, now);
+        if (!clean.contains("\u00bb")) {
+            java.util.regex.Matcher lm = LEGEND_SPAWN.matcher(clean);
+            if (lm.find()) {
+                lastLegend = new Legend(lm.group(1).strip(), lm.group(2).strip(), now);
+                if (ModConfig.get().legendNotice) {
+                    Notifier.play(Notifier.Category.LEGEND);
+                }
+            }
+        }
         if (RaidParty.onLine(clean, self(), now)) {
             Notifier.play(Notifier.Category.RAID_INVITE);
         }
@@ -133,24 +156,39 @@ public final class ChatUtilitiesCore {
     }
 
     private static long lastRaidPing;
+    private static long lastTradePing;
 
     private static void record(ChatEntry entry) {
         if (!entry.type().isChat()) {
             return;
         }
         LOG.add(entry);
+        chatutilities.core.chat.Replies.onEntry(entry);
         if (!entry.fromMe()) {
-            boolean raidPost = (entry.type() == MessageType.PLAYER || entry.type() == MessageType.CLAN)
-                    && !entry.sender().isEmpty() && chatutilities.core.raids.RaidChat.raid(entry.body()) != null;
+            boolean open = (entry.type() == MessageType.PLAYER || entry.type() == MessageType.CLAN)
+                    && !entry.sender().isEmpty();
+            chatutilities.core.raids.RaidChat.Info raid = open ? chatutilities.core.raids.RaidChat.raid(entry.body()) : null;
             if (entry.type() == MessageType.PRIVATE_IN) {
-                Notifier.play(Notifier.Category.PRIVATE);
-            } else if (raidPost) {
-                // A post the Raids tab picks up (same filter); at most one ping every 3 s.
+                if (!chatutilities.ui.section.ChatSection.viewing(entry)) {
+                    Notifier.play(Notifier.Category.PRIVATE);
+                }
+            } else if (raid != null) {
+                // A post the Raids tab picks up (same filter); at most one ping every 3 s. Posts of
+                // players who have a raid (offer or sell one) use their own sound when it is set.
                 if (entry.time() - lastRaidPing > 3000L) {
                     lastRaidPing = entry.time();
-                    Notifier.play(Notifier.Category.RAID_POST);
+                    boolean has = raid.kind() == chatutilities.core.raids.RaidChat.Kind.OFFER
+                            || raid.kind() == chatutilities.core.raids.RaidChat.Kind.TRADE;
+                    Notifier.play(has && Notifier.tone(Notifier.Category.RAID_OFFER) != Notifier.Tone.NONE
+                            ? Notifier.Category.RAID_OFFER : Notifier.Category.RAID_POST);
                 }
-            } else if (entry.type() == MessageType.CLAN) {
+            } else if (entry.type() == MessageType.PLAYER && chatutilities.core.raids.RaidChat.isTrade(entry.body())) {
+                // Same filter as Comercio in the chat; at most one ping every 3 s.
+                if (entry.time() - lastTradePing > 3000L) {
+                    lastTradePing = entry.time();
+                    Notifier.play(Notifier.Category.TRADE);
+                }
+            } else if (entry.type() == MessageType.CLAN && !chatutilities.ui.section.ChatSection.viewing(entry)) {
                 Notifier.play(Notifier.Category.CLAN);
             }
         }
@@ -213,6 +251,10 @@ public final class ChatUtilitiesCore {
         saveHistory();
         TELEPORTS.disconnect();
         RaidParty.reset();
+        chatutilities.core.breeding.Breeding.reset();
+        chatutilities.ui.section.HomesSection.reset();
+        chatutilities.core.info.Protections.reset();
+        chatutilities.core.chat.Replies.reset();
         chatutilities.core.friends.FriendsService.disconnect();
         PlayerDirectory.reset();
         lastTpNotice = 0;
@@ -271,8 +313,11 @@ public final class ChatUtilitiesCore {
         TELEPORTS.expire(System.currentTimeMillis());
         RaidParty.tick(System.currentTimeMillis());
         chatutilities.core.friends.FriendsService.tick();
+        chatutilities.core.breeding.Breeding.tick(chatutilities.core.friends.FriendsService.loggedIn());
+        chatutilities.ui.section.HomesSection.watchClanMenu();
         PlayerDirectory.tick();
         PAYS.expire(System.currentTimeMillis());
         chatutilities.core.info.ServerLookups.tick(System.currentTimeMillis());
+        chatutilities.core.info.Protections.tick(System.currentTimeMillis());
     }
 }

@@ -32,6 +32,10 @@ import java.util.List;
  * The panel: folder tabs on top, a borderless body with a header (icon, title, search, layout,
  * settings, close) and the active section, plus the section buttons and the quick commands.
  *
+ * <p>The panel moves by holding the right mouse button on its header or folder tabs; each dock moves
+ * the same way (or by its grip), a click on the grip turns it vertical or horizontal, and the
+ * buttons of a dock are reordered by dragging them with the right button.
+ *
  * <p>Two layouts, switched with the ⇄ button or in the settings:
  * <ul>
  *   <li>Lateral: the section dock and the quick command dock beside the panel, each on the side
@@ -49,10 +53,10 @@ public class MainPanelScreen extends ScaledScreen {
     private int QW = 20;
     /** First quick command shown when the lateral column scrolls; kept while the game runs. */
     private static int quickScroll;
-    /** Lateral scroll arrows {x, y, w, h}, or null when everything fits. */
-    private int[] arrowUp;
-    private int[] arrowDown;
-    private boolean rightSide;
+    /** Length of the grip at the start of a dock (drag it to move the dock, click it to turn it). */
+    private static final int GRIP = 7;
+    /** Length of the turn button at the end of a dock (vertical or horizontal). */
+    private static final int TURN = 10;
     /** Height of the section strip inside the bottom of the panel (horizontal layout). */
     private static final int STRIP = 26;
     private static final int BAR_GAP = 4;
@@ -74,14 +78,15 @@ public class MainPanelScreen extends ScaledScreen {
             case FEED -> new ItemStack(Items.COOKED_BEEF);
             case REPAIR -> new ItemStack(Items.ANVIL);
             case AFK -> new ItemStack(Items.RED_BED);
-            case PC -> item("cobblemon", "pc", Items.ENDER_CHEST);
-            case GUARDERIA -> new ItemStack(Items.EGG);
+            case PC -> item("cobblemon", "pc", Items.CHEST);
+            case GUARDERIA -> Icons.pasture();
             case HEAL -> new ItemStack(Items.GOLDEN_APPLE);
             case BACK -> new ItemStack(Items.RECOVERY_COMPASS);
             case BAYAS -> item("cobblemon", "oran_berry", Items.SWEET_BERRIES);
-            case HATCH -> new ItemStack(Items.TURTLE_EGG);
+            case HATCH -> new ItemStack(Items.EGG);
             case GTS -> new ItemStack(Items.EMERALD);
             case PV -> new ItemStack(Items.BUNDLE);
+            case ENDERCHEST -> new ItemStack(Items.ENDER_CHEST);
         };
     }
 
@@ -102,8 +107,35 @@ public class MainPanelScreen extends ScaledScreen {
     private boolean horizontal;
     private UiButton chatToggle;
     private UiButton updateButton;
-    /** Docks {x, y, w, h} drawn behind the button groups. */
-    private final List<int[]> docks = new ArrayList<>();
+    /** A plate holding a group of buttons: kind 0 the sections, 1 the quick commands. */
+    private static final class Dock {
+        int kind;
+        int x;
+        int y;
+        int w;
+        int h;
+        boolean vertical;
+        /** Button size and gap, the space before the first button and the button side across the dock. */
+        int btn;
+        int step;
+        int lead;
+        int cross;
+        /** Scroll: first item shown, items shown, all items and the arrow length (0 when all fit). */
+        int first;
+        int shown;
+        int total;
+        int arrows;
+        int[] grip;
+        int[] turn;
+        int[] prev;
+        int[] next;
+    }
+
+    /** Section dock (lateral layout only) and quick command dock. */
+    private Dock secDock;
+    private Dock quickDock;
+    /** Sections shown, in the player's order. */
+    private List<Section> shown = new ArrayList<>();
     /** Slot buttons of /hatch, open under or beside the hatch button. */
     private UiButton hatchButton;
     private boolean hatchOpen;
@@ -111,9 +143,7 @@ public class MainPanelScreen extends ScaledScreen {
     public MainPanelScreen(KeyBinding openKey) {
         super(Text.literal("ChatUtilities DiosesMon"));
         this.openKey = openKey;
-        if (sections == null) {
-            sections = createSections();
-        }
+        allSections();
         String last = ModConfig.get().lastSection;
         current = sections.stream().filter(s -> s.id().equals(last)).findFirst().orElse(sections.get(0));
     }
@@ -166,7 +196,8 @@ public class MainPanelScreen extends ScaledScreen {
     /** Registry of panel pages. New tools only need to be added here. */
     private static List<Section> createSections() {
         return List.of(new ChatSection(), new TeleportSection(), new PaySection(),
-                new chatutilities.ui.section.FriendsSection(), new chatutilities.ui.section.StatsSection());
+                new chatutilities.ui.section.FriendsSection(), new chatutilities.ui.section.StatsSection(),
+                new chatutilities.ui.section.HomesSection(), new chatutilities.ui.section.ProtectionsSection());
     }
 
     public <T extends Element & Drawable & Selectable> T addChild(T widget) {
@@ -222,6 +253,44 @@ public class MainPanelScreen extends ScaledScreen {
 
     // ---------- layout ----------
 
+    /** Sections in the player's order, without the ones turned off (never empty). */
+    public static List<Section> shownSections() {
+        List<Section> all = allSections();
+        ModConfig cfg = ModConfig.get();
+        List<Section> out = new ArrayList<>();
+        for (Section s : all) {
+            if (!cfg.sectionOff.contains(s.id())) {
+                out.add(s);
+            }
+        }
+        if (out.isEmpty()) {
+            out.addAll(all);
+        }
+        out.sort(java.util.Comparator.comparingInt(s -> rank(cfg.sectionOrder, s.id(), all.indexOf(s))));
+        return out;
+    }
+
+    /** Every section, in the default order. */
+    public static List<Section> allSections() {
+        if (sections == null) {
+            sections = createSections();
+        }
+        return sections;
+    }
+
+    /** Every quick command in the player's order (turned off and missing ones included). */
+    public static List<QuickCommand> orderedQuick() {
+        List<QuickCommand> out = new ArrayList<>(List.of(QuickCommand.values()));
+        List<String> order = ModConfig.get().quickOrder;
+        out.sort(java.util.Comparator.comparingInt(q -> rank(order, q.id, q.ordinal())));
+        return out;
+    }
+
+    private static int rank(List<String> order, String id, int fallback) {
+        int i = order.indexOf(id);
+        return i >= 0 ? i : 1000 + fallback;
+    }
+
     private UiButton quickButton(QuickCommand q, int x, int y) {
         UiButton b = new UiButton(x, y, QW, QW, "", UiButton.Style.NAV, () -> runQuick(q))
                 .icon(icon(q)).tooltip(q.label);
@@ -268,9 +337,15 @@ public class MainPanelScreen extends ScaledScreen {
         quickButtons.clear();
         quickShown.clear();
         hatchButton = null;
-        docks.clear();
+        chatToggle = null;
+        secDock = null;
+        quickDock = null;
+        shown = shownSections();
+        if (!shown.contains(current)) {
+            current = shown.get(0);
+        }
         List<QuickCommand> quick = new ArrayList<>();
-        for (QuickCommand q : QuickCommand.values()) {
+        for (QuickCommand q : orderedQuick()) {
             if (q.shown()) {
                 quick.add(q);
             }
@@ -315,125 +390,207 @@ public class MainPanelScreen extends ScaledScreen {
         current.init(this, px + 8, bodyY + HEADER + 6, pw - 16, ph - TAB_H - HEADER - 12 - (horizontal ? STRIP : 0));
     }
 
+    /** Moves the panel by the player's offset, kept inside the screen; the offset is stored clamped. */
+    private void applyPanelOffset(int minTop) {
+        ModConfig cfg = ModConfig.get();
+        int nx = Math.max(2, Math.min(width - pw - 2, px + cfg.panelDX));
+        int ny = Math.max(minTop, Math.min(height - ph - 2, py + cfg.panelDY));
+        cfg.panelDX += nx - (px + cfg.panelDX);
+        cfg.panelDY += ny - (py + cfg.panelDY);
+        px = nx;
+        py = ny;
+    }
+
     /**
-     * One column beside the panel: the section dock on top, the quick command dock below it down to
-     * the bottom of the panel. The command buttons shrink from 20 to 16 px before they scroll.
+     * Measures a dock of {@code n} buttons: a grip at the start, then the buttons in a row or a
+     * column. Buttons shrink from {@code btn} to {@code minBtn} and then scroll with arrows when
+     * the dock would be longer than {@code limit}.
+     */
+    private Dock measure(int kind, int n, int btn, int minBtn, boolean vertical, int limit, int scrollFirst) {
+        Dock d = new Dock();
+        d.kind = kind;
+        d.vertical = vertical;
+        d.total = n;
+        int step = kind == 0 ? 3 : 2;
+        int lead = PAD + GRIP + 2;
+        while (btn > minBtn && lead + n * btn + (n - 1) * step + PAD + TURN > limit) {
+            btn -= 2;
+            step = 1;
+        }
+        d.btn = btn;
+        d.step = step;
+        d.first = 0;
+        d.shown = n;
+        int arrows = 0;
+        if (lead + n * btn + (n - 1) * step + PAD + TURN > limit) {
+            arrows = 10;
+            d.shown = Math.max(1, (limit - lead - PAD - TURN - 2 * arrows + step) / (btn + step));
+            d.first = Math.max(0, Math.min(scrollFirst, n - d.shown));
+        }
+        d.arrows = arrows;
+        d.lead = lead;
+        d.cross = kind == 0 || vertical ? BAR_W : btn;
+        int main = lead + arrows + d.shown * btn + (d.shown - 1) * step + arrows + TURN + PAD;
+        int cross = 2 * PAD + d.cross;
+        d.w = vertical ? cross : main;
+        d.h = vertical ? main : cross;
+        return d;
+    }
+
+    /** Places a measured dock at its default spot plus the player's offset, inside the screen. */
+    private void place(Dock d, int baseX, int baseY) {
+        ModConfig cfg = ModConfig.get();
+        int dx = d.kind == 0 ? cfg.secDX : cfg.quickDX;
+        int dy = d.kind == 0 ? cfg.secDY : cfg.quickDY;
+        int nx = Math.max(2, Math.min(width - d.w - 2, baseX + dx));
+        int ny = Math.max(2, Math.min(height - d.h - 2, baseY + dy));
+        if (d.kind == 0) {
+            cfg.secDX = nx - baseX;
+            cfg.secDY = ny - baseY;
+        } else {
+            cfg.quickDX = nx - baseX;
+            cfg.quickDY = ny - baseY;
+        }
+        d.x = nx;
+        d.y = ny;
+        int mainEnd = (d.vertical ? d.h : d.w) - PAD - TURN;
+        d.grip = d.vertical ? new int[]{d.x + PAD, d.y + PAD, d.cross, GRIP} : new int[]{d.x + PAD, d.y + PAD, GRIP, d.cross};
+        int t = mainEnd + 1;
+        d.turn = d.vertical ? new int[]{d.x + PAD, d.y + t, d.cross, TURN - 1} : new int[]{d.x + t, d.y + PAD, TURN - 1, d.cross};
+        if (d.arrows > 0) {
+            int a = d.lead;
+            int b = mainEnd - 9;
+            d.prev = d.vertical ? new int[]{d.x + PAD, d.y + a, d.cross, 9} : new int[]{d.x + a, d.y + PAD, 9, d.cross};
+            d.next = d.vertical ? new int[]{d.x + PAD, d.y + b, d.cross, 9} : new int[]{d.x + b, d.y + PAD, 9, d.cross};
+        }
+    }
+
+    /** Top-left corner of the k-th visible button of a dock. */
+    private static int[] slot(Dock d, int k) {
+        int main = d.lead + d.arrows + k * (d.btn + d.step);
+        int cross = PAD + (d.cross - d.btn) / 2;
+        return d.vertical ? new int[]{d.x + cross, d.y + main} : new int[]{d.x + main, d.y + cross};
+    }
+
+    /** Dock with the section buttons (lateral layout). */
+    private void buildSectionDock(int baseX, int baseY, boolean vertical) {
+        Dock d = measure(0, shown.size(), BAR_W, BAR_W, vertical, vertical ? height - 4 : width - 4, 0);
+        place(d, baseX, baseY);
+        for (int k = 0; k < d.shown; k++) {
+            Section s = shown.get(k);
+            int[] p = slot(d, k);
+            sectionButtons.add(addDrawableChild(new UiButton(p[0], p[1], BAR_W, BAR_W, "", UiButton.Style.NAV,
+                    () -> select(s)).icon(s.icon()).tooltip(s.title()).selected(s == current)));
+        }
+        secDock = d;
+    }
+
+    /** Dock with the quick commands and, last, the chat toggle. */
+    private void buildQuickDock(List<QuickCommand> quick, Dock d, int baseX, int baseY) {
+        place(d, baseX, baseY);
+        QW = d.btn;
+        quickScroll = d.first;
+        for (int k = 0; k < d.shown; k++) {
+            int i = d.first + k;
+            int[] p = slot(d, k);
+            if (i < quick.size()) {
+                quickButton(quick.get(i), p[0], p[1]);
+            } else {
+                chatToggle = chatToggleButton(p[0], p[1]);
+            }
+        }
+        quickDock = d;
+    }
+
+    /** The quick dock sits where the layout puts it, unless the player moved or turned it. */
+    private static boolean quickAttached() {
+        ModConfig cfg = ModConfig.get();
+        return cfg.quickDX == 0 && cfg.quickDY == 0 && cfg.quickOrient == 0;
+    }
+
+    /**
+     * Lateral layout: the section dock beside the panel and the quick command dock below it (same
+     * side) or at the top of the other side, down to the bottom of the panel. Each dock can be moved
+     * with the right mouse button and turned with its grip.
      */
     private void layoutLateral(List<QuickCommand> quick, int maxW, int maxH) {
         ModConfig cfg = ModConfig.get();
         boolean secRight = cfg.panelSide == 1;
-        rightSide = cfg.quickSide == 1;
-        boolean sameSide = secRight == rightSide;
+        boolean quickRight = cfg.quickSide == 1;
+        boolean sameSide = secRight == quickRight;
         ph = Math.min(height - 16, maxH);
-        int n = sections.size();
-        int step = 3;
-        int secH = 2 * PAD + n * BAR_W + (n - 1) * step;
         int dockW = 2 * PAD + BAR_W;
         int sideW = dockW + BAR_GAP;
-        boolean anyLeft = !secRight || !rightSide;
-        boolean anyRight = secRight || rightSide;
+        boolean anyLeft = !secRight || !quickRight;
+        boolean anyRight = secRight || quickRight;
         int extra = (anyLeft ? sideW : 0) + (anyRight ? sideW : 0);
         pw = Math.min(width - 16 - extra, maxW);
         int start = (width - pw - extra) / 2;
         px = start + (anyLeft ? sideW : 0);
-        int leftX = start;
-        int rightX = px + pw + BAR_GAP;
         py = (height - ph) / 2;
+        applyPanelOffset(2);
         bodyY = py + TAB_H;
-        // Each dock starts at the top of the folder tabs, so it uses the whole height.
-        int top = py;
-        int secX = secRight ? rightX : leftX;
-        int barX = rightSide ? rightX : leftX;
-        docks.add(new int[]{secX, top, dockW, secH});
-        int by = top + PAD;
-        for (Section s : sections) {
-            sectionButtons.add(addDrawableChild(new UiButton(secX + PAD, by, BAR_W, BAR_W, "", UiButton.Style.NAV,
-                    () -> select(s)).icon(s.icon()).tooltip(s.title()).selected(s == current)));
-            by += BAR_W + step;
-        }
-        int qy = sameSide ? top + secH + DOCK_GAP : top;
-        int inner = py + ph - qy - 2 * PAD;
-        int items = quick.size() + 1;
-        int qstep = 2;
-        QW = 20;
-        while (QW > 16 && items * (QW + qstep) - qstep > inner) {
-            QW -= 2;
-            qstep = 1;
-        }
-        arrowUp = null;
-        arrowDown = null;
-        int fits = Math.max(1, (inner + qstep) / (QW + qstep));
-        int first = 0;
-        int areaTop = qy + PAD;
-        if (fits < items) {
-            // Room for the arrows at both ends.
-            fits = Math.max(1, (inner - 20 + qstep) / (QW + qstep));
-            quickScroll = Math.max(0, Math.min(quickScroll, items - fits));
-            first = quickScroll;
-            arrowUp = new int[]{barX + PAD, qy + PAD, BAR_W, 9};
-            arrowDown = new int[]{barX + PAD, py + ph - PAD - 9, BAR_W, 9};
-            areaTop = qy + PAD + 10;
-        } else {
-            quickScroll = 0;
-        }
-        int shown = Math.min(items - first, fits);
-        int used = shown * (QW + qstep) - qstep;
-        int dockH = arrowUp != null ? py + ph - qy : 2 * PAD + used;
-        docks.add(new int[]{barX, qy, dockW, dockH});
-        int qx = barX + (dockW - QW) / 2;
-        for (int k = 0; k < shown; k++) {
-            int i = first + k;
-            int gy = areaTop + k * (QW + qstep);
-            if (i < quick.size()) {
-                quickButton(quick.get(i), qx, gy);
-            } else {
-                chatToggle = chatToggleButton(qx, gy);
-            }
-        }
+        int leftX = px - sideW;
+        int rightX = px + pw + BAR_GAP;
+        buildSectionDock(secRight ? rightX : leftX, py, cfg.secOrient != 2);
+        boolean vertical = cfg.quickOrient != 2;
+        int qy = sameSide ? py + secDock.h + DOCK_GAP : py;
+        int limit = !quickAttached() ? (vertical ? height - 4 : width - 4) : py + ph - qy;
+        Dock d = measure(1, quick.size() + 1, 20, 16, vertical, limit, quickScroll);
+        buildQuickDock(quick, d, quickRight ? rightX : leftX, qy);
     }
 
     /** Quick commands in a dock above the panel, the sections in a strip inside its bottom. */
     private void layoutHorizontal(List<QuickCommand> quick, int maxW, int maxH) {
-        QW = 20;
-        arrowUp = null;
-        arrowDown = null;
+        ModConfig cfg = ModConfig.get();
         int step = 3;
-        int rowH = QW + 2 * PAD;
+        int rowH = 20 + 2 * PAD;
         pw = Math.min(width - 16, maxW);
         ph = Math.min(height - 16 - rowH - DOCK_GAP, maxH);
         px = (width - pw) / 2;
-        int top = (height - ph - rowH - DOCK_GAP) / 2;
-        py = top + rowH + DOCK_GAP;
+        py = (height - ph - rowH - DOCK_GAP) / 2 + rowH + DOCK_GAP;
+        applyPanelOffset(2);
         bodyY = py + TAB_H;
-        int quickW = 2 * PAD + quick.size() * (QW + step) + (quick.isEmpty() ? 0 : 6) + QW;
-        int qx = px + pw - quickW;
-        docks.add(new int[]{qx, top, quickW, rowH});
-        qx += PAD;
-        for (QuickCommand q : quick) {
-            quickButton(q, qx, top + PAD);
-            qx += QW + step;
-        }
-        if (!quick.isEmpty()) {
-            qx += 6;
-        }
-        chatToggle = chatToggleButton(qx, top + PAD);
-        // Section strip: equal parts across the bottom of the panel.
-        int n = sections.size();
+        boolean vertical = cfg.quickOrient == 1;
+        int limit = !quickAttached() ? (vertical ? height - 4 : width - 4) : pw;
+        Dock d = measure(1, quick.size() + 1, 20, 16, vertical, limit, quickScroll);
+        int baseX = vertical ? px + pw + BAR_GAP : px + pw - d.w;
+        int baseY = vertical ? py : py - rowH - DOCK_GAP;
+        buildQuickDock(quick, d, baseX, baseY);
+        // Section strip across the bottom of the panel: each button as wide as its icon and name
+        // need, the spare room shared out; when the names do not fit, icons only (name on hover).
+        int n = shown.size();
         int sy = py + ph - STRIP + 2;
         int inner = pw - 12;
-        int bw = (inner - (n - 1) * step) / n;
+        int[] need = new int[n];
+        int sum = (n - 1) * step;
+        for (int i = 0; i < n; i++) {
+            need[i] = 20 + textRenderer.getWidth(shown.get(i).tabLabel()) + 12;
+            sum += need[i];
+        }
+        boolean names = sum <= inner;
+        int spare = names ? (inner - sum) / n : 0;
+        int iconW = (inner - (n - 1) * step) / n;
         int sx = px + 6;
         for (int i = 0; i < n; i++) {
-            Section s = sections.get(i);
-            int w = i == n - 1 ? px + 6 + inner - sx : bw;
-            sectionButtons.add(addDrawableChild(new UiButton(sx, sy, w, STRIP - 6, s.tabLabel(), UiButton.Style.NAV,
-                    () -> select(s)).icon(s.icon()).selected(s == current)));
+            Section s = shown.get(i);
+            int w = i == n - 1 ? px + 6 + inner - sx : names ? need[i] + spare : iconW;
+            UiButton b = new UiButton(sx, sy, w, STRIP - 6, names ? s.tabLabel() : "", UiButton.Style.NAV,
+                    () -> select(s)).icon(s.icon()).selected(s == current);
+            if (!names) {
+                b.tooltip(s.title());
+            }
+            sectionButtons.add(addDrawableChild(b));
             sx += w + step;
         }
     }
 
     private static boolean inside(int[] r, double mx, double my) {
         return r != null && mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
+    }
+
+    private static boolean inside(Dock d, double mx, double my) {
+        return d != null && mx >= d.x && mx < d.x + d.w && my >= d.y && my < d.y + d.h;
     }
 
     private void scrollQuick(int delta) {
@@ -494,6 +651,359 @@ public class MainPanelScreen extends ScaledScreen {
         }
     }
 
+    // ---------- moving and reordering with the right mouse button ----------
+
+    private static final int DRAG_PANEL = 1;
+    private static final int DRAG_SEC_DOCK = 2;
+    private static final int DRAG_QUICK_DOCK = 3;
+    private static final int DRAG_QUICK_ITEM = 4;
+    private static final int DRAG_SEC_ITEM = 5;
+
+    private int dragMode;
+    private boolean dragGrip;
+    private boolean dragMoved;
+    private double dragSX;
+    private double dragSY;
+    private double dragX;
+    private double dragY;
+    /** Index of the dragged button in quickButtons or sectionButtons. */
+    private int dragFrom;
+
+    /**
+     * Right button held on the header or the folder tabs moves the panel; on a dock (or its grip
+     * with either button) moves the dock; on a button reorders it. A click on a grip without moving
+     * turns the dock between vertical and horizontal.
+     */
+    private boolean beginDrag(double mx, double my, int button) {
+        if (button != 0 && button != 1) {
+            return false;
+        }
+        int mode = 0;
+        boolean grip = false;
+        int from = -1;
+        for (Dock d : new Dock[]{secDock, quickDock}) {
+            if (d != null && button == 0 && inside(d.turn, mx, my)) {
+                // Own button to turn the dock; the grip only moves it.
+                ModConfig cfg = ModConfig.get();
+                int orient = d.vertical ? 2 : 1;
+                if (d.kind == 0) {
+                    cfg.secOrient = orient;
+                } else {
+                    cfg.quickOrient = orient;
+                }
+                ModConfig.save();
+                clearAndInit();
+                return true;
+            }
+        }
+        for (Dock d : new Dock[]{secDock, quickDock}) {
+            if (d != null && inside(d.grip, mx, my)) {
+                mode = d.kind == 0 ? DRAG_SEC_DOCK : DRAG_QUICK_DOCK;
+                grip = true;
+            }
+        }
+        if (mode == 0 && button == 1) {
+            for (int i = 0; i < quickButtons.size() && mode == 0; i++) {
+                if (quickButtons.get(i).isMouseOver(mx, my)) {
+                    mode = DRAG_QUICK_ITEM;
+                    from = i;
+                }
+            }
+            for (int i = 0; i < sectionButtons.size() && mode == 0; i++) {
+                if (sectionButtons.get(i).isMouseOver(mx, my)) {
+                    mode = DRAG_SEC_ITEM;
+                    from = i;
+                }
+            }
+            if (mode == 0 && inside(quickDock, mx, my) && !inside(quickDock.prev, mx, my) && !inside(quickDock.next, mx, my)) {
+                mode = DRAG_QUICK_DOCK;
+            } else if (mode == 0 && inside(secDock, mx, my)) {
+                mode = DRAG_SEC_DOCK;
+            } else if (mode == 0 && mx >= px && mx < px + pw && my >= py && my < bodyY + HEADER) {
+                mode = DRAG_PANEL;
+            }
+        }
+        if (mode == 0) {
+            return false;
+        }
+        current.nameMenu().close();
+        hatchOpen = false;
+        dragMode = mode;
+        dragGrip = grip;
+        dragFrom = from;
+        dragMoved = false;
+        dragSX = dragX = mx;
+        dragSY = dragY = my;
+        return true;
+    }
+
+    @Override
+    protected boolean mouseDraggedScaled(double mx, double my, int button, double dx, double dy) {
+        if (dragMode != 0) {
+            dragX = mx;
+            dragY = my;
+            if (Math.abs(mx - dragSX) + Math.abs(my - dragSY) > 3) {
+                dragMoved = true;
+            }
+            return true;
+        }
+        if (current.mouseDragged(mx, my, button)) {
+            return true;
+        }
+        return super.mouseDraggedScaled(mx, my, button, dx, dy);
+    }
+
+    @Override
+    protected boolean mouseReleasedScaled(double mx, double my, int button) {
+        if (dragMode == 0) {
+            if (current.mouseReleased(mx, my, button)) {
+                return true;
+            }
+            return super.mouseReleasedScaled(mx, my, button);
+        }
+        dragX = mx;
+        dragY = my;
+        int[] mv = snappedMove();
+        int mode = dragMode;
+        dragMode = 0;
+        guideX = -1;
+        guideY = -1;
+        ModConfig cfg = ModConfig.get();
+        int dx = mv[0];
+        int dy = mv[1];
+        boolean changed = false;
+        switch (mode) {
+            case DRAG_PANEL -> {
+                if (dragMoved) {
+                    cfg.panelDX += dx;
+                    cfg.panelDY += dy;
+                    changed = true;
+                }
+            }
+            case DRAG_SEC_DOCK, DRAG_QUICK_DOCK -> {
+                boolean sec = mode == DRAG_SEC_DOCK;
+                Dock d = sec ? secDock : quickDock;
+                if (dragMoved) {
+                    if (sec) {
+                        cfg.secDX += dx;
+                        cfg.secDY += dy;
+                    } else {
+                        cfg.quickDX += dx;
+                        cfg.quickDY += dy;
+                    }
+                    changed = true;
+                }
+            }
+            case DRAG_QUICK_ITEM -> changed = dragMoved && reorderQuick(dragFrom, nearest(quickButtons, mx, my));
+            case DRAG_SEC_ITEM -> changed = dragMoved && reorderSections(dragFrom, nearest(sectionButtons, mx, my));
+            default -> {
+            }
+        }
+        if (changed) {
+            ModConfig.save();
+            clearAndInit();
+        }
+        return true;
+    }
+
+    /** Button closest to the mouse, or -1 when the mouse is far from all of them. */
+    private static int nearest(List<UiButton> buttons, double mx, double my) {
+        int best = -1;
+        double bestD = 30 * 30;
+        for (int i = 0; i < buttons.size(); i++) {
+            UiButton b = buttons.get(i);
+            double cx = b.getX() + b.getWidth() / 2.0;
+            double cy = b.getY() + b.getHeight() / 2.0;
+            double ex = Math.max(0, Math.abs(mx - cx) - b.getWidth() / 2.0);
+            double ey = Math.max(0, Math.abs(my - cy) - b.getHeight() / 2.0);
+            double d = ex * ex + ey * ey;
+            if (d < bestD || d == 0 && best < 0) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** Moves an id in front of (or after, when moving forward) another one in a full order list. */
+    private static List<String> move(List<String> ids, String from, String to) {
+        List<String> out = new ArrayList<>(ids);
+        int a = out.indexOf(from);
+        int b = out.indexOf(to);
+        if (a < 0 || b < 0 || a == b) {
+            return null;
+        }
+        out.remove(a);
+        b = out.indexOf(to);
+        out.add(a < b + 1 ? b + 1 : b, from);
+        return out;
+    }
+
+    private boolean reorderQuick(int from, int to) {
+        if (from < 0 || to < 0 || from >= quickShown.size() || to >= quickShown.size()) {
+            return false;
+        }
+        List<String> ids = new ArrayList<>();
+        for (QuickCommand q : orderedQuick()) {
+            ids.add(q.id);
+        }
+        List<String> out = move(ids, quickShown.get(from).id, quickShown.get(to).id);
+        if (out == null) {
+            return false;
+        }
+        ModConfig.get().quickOrder = out;
+        return true;
+    }
+
+    private boolean reorderSections(int from, int to) {
+        if (from < 0 || to < 0 || from >= shown.size() || to >= shown.size()) {
+            return false;
+        }
+        List<String> ids = new ArrayList<>();
+        List<Section> all = new ArrayList<>(allSections());
+        ModConfig cfg = ModConfig.get();
+        all.sort(java.util.Comparator.comparingInt(s -> rank(cfg.sectionOrder, s.id(), allSections().indexOf(s))));
+        for (Section s : all) {
+            ids.add(s.id());
+        }
+        List<String> out = move(ids, shown.get(from).id(), shown.get(to).id());
+        if (out == null) {
+            return false;
+        }
+        cfg.sectionOrder = out;
+        return true;
+    }
+
+    private static final int SNAP_GRID = 10;
+    private static final int SNAP_NEAR = 6;
+    private int guideX = -1;
+    private int guideY = -1;
+
+    /** The box being dragged ({x, y, w, h}) before the move, or null for buttons. */
+    private int[] dragBox() {
+        return switch (dragMode) {
+            case DRAG_PANEL -> new int[]{px, py, pw, ph};
+            case DRAG_SEC_DOCK -> secDock == null ? null : new int[]{secDock.x, secDock.y, secDock.w, secDock.h};
+            case DRAG_QUICK_DOCK -> quickDock == null ? null : new int[]{quickDock.x, quickDock.y, quickDock.w, quickDock.h};
+            default -> null;
+        };
+    }
+
+    /**
+     * Move of the dragged panel or dock after snapping: to the screen center and edges, to the
+     * edges of the other boxes (or right next to them), otherwise to a 10 px grid. Shift: free.
+     */
+    private int[] snappedMove() {
+        int dx = (int) Math.round(dragX - dragSX);
+        int dy = (int) Math.round(dragY - dragSY);
+        guideX = -1;
+        guideY = -1;
+        int[] b = dragBox();
+        if (b == null || hasShiftDown()) {
+            return new int[]{dx, dy};
+        }
+        List<int[]> others = new ArrayList<>();
+        if (dragMode != DRAG_PANEL) {
+            others.add(new int[]{px, py, pw, ph});
+        }
+        if (dragMode != DRAG_SEC_DOCK && secDock != null) {
+            others.add(new int[]{secDock.x, secDock.y, secDock.w, secDock.h});
+        }
+        if (dragMode != DRAG_QUICK_DOCK && quickDock != null) {
+            others.add(new int[]{quickDock.x, quickDock.y, quickDock.w, quickDock.h});
+        }
+        int[] sx = snapAxis(b[0] + dx, b[2], width, others, true);
+        int[] sy = snapAxis(b[1] + dy, b[3], height, others, false);
+        guideX = sx[1];
+        guideY = sy[1];
+        return new int[]{sx[0] - b[0], sy[0] - b[1]};
+    }
+
+    /** {snapped start, guide line or -1} for one axis. */
+    private static int[] snapAxis(int pos, int size, int screen, List<int[]> others, boolean xAxis) {
+        List<int[]> t = new ArrayList<>();
+        t.add(new int[]{2, 2});
+        t.add(new int[]{screen - size - 2, screen - 2});
+        t.add(new int[]{(screen - size) / 2, screen / 2});
+        for (int[] o : others) {
+            int os = xAxis ? o[0] : o[1];
+            int ol = xAxis ? o[2] : o[3];
+            t.add(new int[]{os, os});
+            t.add(new int[]{os + ol - size, os + ol});
+            t.add(new int[]{os + ol + BAR_GAP, os + ol});
+            t.add(new int[]{os - size - BAR_GAP, os});
+        }
+        int best = SNAP_NEAR + 1;
+        int[] out = {Math.round(pos / (float) SNAP_GRID) * SNAP_GRID, -1};
+        for (int[] c : t) {
+            int d = Math.abs(c[0] - pos);
+            if (d < best) {
+                best = d;
+                out = new int[]{c[0], c[1]};
+            }
+        }
+        return out;
+    }
+
+    /** Faint grid, brighter center lines and the guide hit, while a panel or dock is dragged. */
+    private void renderGrid(DrawContext c) {
+        int line = Theme.withAlpha(0xFFFFFF, 0x0E);
+        for (int gx = 0; gx < width; gx += SNAP_GRID * 2) {
+            c.fill(gx, 0, gx + 1, height, line);
+        }
+        for (int gy = 0; gy < height; gy += SNAP_GRID * 2) {
+            c.fill(0, gy, width, gy + 1, line);
+        }
+        int mid = Theme.withAlpha(Theme.ACCENT, 0x40);
+        c.fill(width / 2, 0, width / 2 + 1, height, mid);
+        c.fill(0, height / 2, width, height / 2 + 1, mid);
+        int hit = Theme.withAlpha(Theme.ACCENT, 0xD0);
+        if (guideX >= 0) {
+            c.fill(guideX, 0, guideX + 1, height, hit);
+        }
+        if (guideY >= 0) {
+            c.fill(0, guideY, width, guideY + 1, hit);
+        }
+    }
+
+    /** Outline where the panel or dock will go, or the dragged button under the mouse. */
+    private void renderDrag(DrawContext c) {
+        if (dragMode == 0 || !dragMoved) {
+            return;
+        }
+        int[] mv = snappedMove();
+        int dx = mv[0];
+        int dy = mv[1];
+        c.getMatrices().push();
+        c.getMatrices().translate(0, 0, 500);
+        if (dragBox() != null) {
+            renderGrid(c);
+        }
+        int edge = Theme.withAlpha(Theme.ACCENT, 0xD0);
+        switch (dragMode) {
+            case DRAG_PANEL -> Theme.outline(c, px + dx, py + dy, pw, ph, Theme.R_PANEL, edge);
+            case DRAG_SEC_DOCK, DRAG_QUICK_DOCK -> {
+                Dock d = dragMode == DRAG_SEC_DOCK ? secDock : quickDock;
+                if (d != null) {
+                    Theme.outline(c, d.x + dx, d.y + dy, d.w, d.h, Theme.R_PANEL, edge);
+                }
+            }
+            default -> {
+                List<UiButton> list = dragMode == DRAG_QUICK_ITEM ? quickButtons : sectionButtons;
+                int to = nearest(list, dragX, dragY);
+                if (to >= 0) {
+                    UiButton t = list.get(to);
+                    Theme.outline(c, t.getX() - 1, t.getY() - 1, t.getWidth() + 2, t.getHeight() + 2, Theme.R_SMALL, edge);
+                }
+                ItemStack icon = dragMode == DRAG_QUICK_ITEM ? icon(quickShown.get(dragFrom)) : shown.get(dragFrom).icon();
+                int ix = (int) dragX - 8;
+                int iy = (int) dragY - 8;
+                Theme.box(c, ix - 3, iy - 3, 22, 22, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xE0), edge);
+                c.drawItem(icon, ix, iy);
+            }
+        }
+        c.getMatrices().pop();
+    }
     // ---------- rendering ----------
 
     @Override
@@ -503,14 +1013,18 @@ public class MainPanelScreen extends ScaledScreen {
 
     /** Slot buttons 1-6 of /hatch: {x, y} of the first one, the others follow to the right. */
     private int[] hatchOrigin() {
-        if (horizontal) {
-            return new int[]{hatchButton.getX(), hatchButton.getY() + QW + PAD + 2};
+        int popW = 6 * (HATCH_BTN + 2);
+        if (quickDock == null || !quickDock.vertical) {
+            int x = Math.max(4, Math.min(width - popW - 4, hatchButton.getX()));
+            int below = hatchButton.getY() + QW + PAD + 2;
+            int y = below + HATCH_BTN + 4 < height ? below : hatchButton.getY() - PAD - 2 - HATCH_BTN;
+            return new int[]{x, y};
         }
         int y = hatchButton.getY() + (QW - HATCH_BTN) / 2;
-        if (rightSide) {
-            return new int[]{hatchButton.getX() - PAD - 6 - 6 * (HATCH_BTN + 2), y};
+        if (quickDock.x + quickDock.w / 2 > width / 2) {
+            return new int[]{quickDock.x - 6 - popW, y};
         }
-        return new int[]{hatchButton.getX() + QW + PAD + 6, y};
+        return new int[]{quickDock.x + quickDock.w + 6, y};
     }
 
     private void renderHatch(DrawContext c, int mouseX, int mouseY) {
@@ -534,6 +1048,41 @@ public class MainPanelScreen extends ScaledScreen {
         c.getMatrices().pop();
     }
 
+    /** Plate of a dock with the grip: three small dots across its start. */
+    private void renderDock(DrawContext c, Dock d, int body, int mouseX, int mouseY) {
+        if (d == null) {
+            return;
+        }
+        Theme.box(c, d.x, d.y, d.w, d.h, Theme.R_PANEL, body, Theme.BORDER);
+        int[] g = d.grip;
+        int color = inside(g, mouseX, mouseY) || dragMode != 0 && dragGrip ? Theme.ACCENT : Theme.FAINT;
+        int cx = g[0] + g[2] / 2;
+        int cy = g[1] + g[3] / 2;
+        for (int k = -1; k <= 1; k++) {
+            int ox = d.vertical ? cx - 1 + k * 4 : cx - 1;
+            int oy = d.vertical ? cy - 1 : cy - 1 + k * 4;
+            c.fill(ox, oy, ox + 2, oy + 2, color);
+        }
+        if (d.turn != null) {
+            int[] r = d.turn;
+            boolean on = inside(r, mouseX, mouseY);
+            if (on) {
+                Theme.round(c, r[0], r[1], r[2], r[3], 2, Theme.withAlpha(Theme.ACCENT, 0x30));
+            }
+            String a = "↻";
+            c.drawText(textRenderer, a, r[0] + (r[2] - textRenderer.getWidth(a)) / 2 + 1, r[1] + (r[3] - 8) / 2 + 1,
+                    on ? Theme.ACCENT : Theme.FAINT, false);
+        }
+        for (int[] r : new int[][]{d.prev, d.next}) {
+            if (r != null) {
+                boolean hover = inside(r, mouseX, mouseY);
+                String a = d.vertical ? (r == d.prev ? "▲" : "▼") : (r == d.prev ? "◀" : "▶");
+                c.drawText(textRenderer, a, r[0] + (r[2] - textRenderer.getWidth(a)) / 2 + 1, r[1] + (r[3] - 8) / 2,
+                        hover ? Theme.ACCENT : Theme.DIM, false);
+            }
+        }
+    }
+
     @Override
     protected void renderScaled(DrawContext c, int mouseX, int mouseY, float delta) {
         renderBackground(c, mouseX, mouseY, delta);
@@ -553,18 +1102,21 @@ public class MainPanelScreen extends ScaledScreen {
             c.drawText(textRenderer, tag, tx + 4, bodyY + 7, Theme.WARN, false);
         }
         c.fill(px + 6, bodyY + HEADER, px + pw - 6, bodyY + HEADER + 1, Theme.BORDER);
-        for (int[] d : docks) {
-            Theme.box(c, d[0], d[1], d[2], d[3], Theme.R_PANEL, body, Theme.BORDER);
-        }
+        renderDock(c, secDock, body, mouseX, mouseY);
+        renderDock(c, quickDock, body, mouseX, mouseY);
         if (horizontal) {
             int lineY = py + ph - STRIP - 2;
             c.fill(px + 6, lineY, px + pw - 6, lineY + 1, Theme.BORDER);
-        } else {
-            // Mark on the open section: a short accent bar on the left edge of its dock.
+        } else if (secDock != null) {
+            // Mark on the open section: a short accent bar on the outer edge of its dock.
             for (int i = 0; i < sectionButtons.size(); i++) {
                 UiButton b = sectionButtons.get(i);
-                if (sections.get(i) == current) {
-                    Theme.round(c, b.getX() - PAD + 1, b.getY() + 5, 2, b.getHeight() - 10, 1, Theme.ACCENT);
+                if (shown.get(i) == current) {
+                    if (secDock.vertical) {
+                        Theme.round(c, b.getX() - PAD + 1, b.getY() + 5, 2, b.getHeight() - 10, 1, Theme.ACCENT);
+                    } else {
+                        Theme.round(c, b.getX() + 5, b.getY() - PAD + 1, b.getWidth() - 10, 2, 1, Theme.ACCENT);
+                    }
                 }
             }
         }
@@ -576,20 +1128,7 @@ public class MainPanelScreen extends ScaledScreen {
         }
         for (int i = 0; i < sectionButtons.size(); i++) {
             UiButton b = sectionButtons.get(i);
-            Theme.badge(c, textRenderer, b.getX() + b.getWidth() + 2, b.getY() - 2, sections.get(i).badge(), Theme.ACCENT);
-        }
-        if (chatToggle != null && !quickButtons.isEmpty() && horizontal) {
-            // Divider between the commands and the chat toggle.
-            int lineX = chatToggle.getX() - 5;
-            c.fill(lineX, chatToggle.getY() + 3, lineX + 1, chatToggle.getY() + QW - 3, Theme.BORDER_STRONG);
-        }
-        for (int[] r : new int[][]{arrowUp, arrowDown}) {
-            if (r != null) {
-                boolean hover = inside(r, mouseX, mouseY);
-                String a = r == arrowUp ? "\u25b2" : "\u25bc";
-                c.drawText(textRenderer, a, r[0] + (r[2] - textRenderer.getWidth(a)) / 2, r[1] + 1,
-                        hover ? Theme.ACCENT : Theme.DIM, false);
-            }
+            Theme.badge(c, textRenderer, b.getX() + b.getWidth() + 2, b.getY() - 2, shown.get(i).badge(), Theme.ACCENT);
         }
         if (ChatUtilitiesCore.afk) {
             int afkIndex = quickShown.indexOf(QuickCommand.AFK);
@@ -613,6 +1152,7 @@ public class MainPanelScreen extends ScaledScreen {
         current.renderOverlay(c, mouseX, mouseY, delta);
         current.nameMenu().render(c, textRenderer, mouseX, mouseY);
         renderHatch(c, mouseX, mouseY);
+        renderDrag(c);
     }
 
     @Override
@@ -697,12 +1237,15 @@ public class MainPanelScreen extends ScaledScreen {
         if (hatchClicked(mx, my)) {
             return true;
         }
-        if (button == 0 && inside(arrowUp, mx, my)) {
+        if (quickDock != null && button == 0 && inside(quickDock.prev, mx, my)) {
             scrollQuick(-3);
             return true;
         }
-        if (button == 0 && inside(arrowDown, mx, my)) {
+        if (quickDock != null && button == 0 && inside(quickDock.next, mx, my)) {
             scrollQuick(3);
+            return true;
+        }
+        if (beginDrag(mx, my, button)) {
             return true;
         }
         if (current.overlayClicked(mx, my, button)) {
@@ -726,7 +1269,7 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseScrolledScaled(double mx, double my, double horizontalAmount, double vertical) {
-        if (!horizontal && arrowUp != null && docks.size() > 1 && inside(docks.get(1), mx, my)) {
+        if (quickDock != null && quickDock.arrows > 0 && inside(quickDock, mx, my)) {
             scrollQuick(-(int) Math.signum(vertical));
             return true;
         }
@@ -735,6 +1278,10 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && dragMode != 0) {
+            dragMode = 0;
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && (current.nameMenu().isOpen() || hatchOpen)) {
             current.nameMenu().close();
             hatchOpen = false;

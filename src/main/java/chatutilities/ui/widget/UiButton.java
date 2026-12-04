@@ -45,6 +45,14 @@ public class UiButton extends ClickableWidget {
         return this;
     }
 
+    /** Draws the icon greyed while this is true (a switch that is off). */
+    private java.util.function.BooleanSupplier dim;
+
+    public UiButton dim(java.util.function.BooleanSupplier off) {
+        this.dim = off;
+        return this;
+    }
+
     public UiButton tint(java.util.function.IntSupplier color) {
         this.tint = color;
         return this;
@@ -109,6 +117,7 @@ public class UiButton extends ClickableWidget {
             fill = Theme.withAlpha(t, hover ? 0x70 : 0x45);
             border = Theme.withAlpha(t, hover ? 0xFF : 0xCC);
         }
+        boolean dimmed = dim != null && dim.getAsBoolean();
         int x = getX();
         int y = getY();
         Theme.box(c, x, y, width, height, Math.min(Theme.R_CARD, height / 3), fill, border);
@@ -120,7 +129,7 @@ public class UiButton extends ClickableWidget {
             int contentW = (icon.isEmpty() ? 0 : text.isEmpty() ? 16 : 20) + tr.getWidth(text);
             int cx = x + (width - contentW) / 2;
             if (!icon.isEmpty()) {
-                if (!active) {
+                if (!active || dimmed) {
                     c.setShaderColor(0.45f, 0.45f, 0.45f, 1f);
                 }
                 c.drawItem(icon, cx, y + (height - 16) / 2);

@@ -242,8 +242,8 @@ public class FriendsSection extends Section {
     /** Small button drawn by hand, clickable until the next frame. */
     private void mini(DrawContext c, int bx, int by, int bw, String text, int accent, int mouseX, int mouseY, Runnable action) {
         boolean hover = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + BTN_H;
-        Theme.box(c, bx, by, bw, BTN_H, Theme.R_SMALL, Theme.withAlpha(accent, hover ? 0x60 : 0x30),
-                Theme.withAlpha(accent, hover ? 0xCC : 0x80));
+        Theme.box(c, bx, by, bw, BTN_H, Theme.R_SMALL, hover ? Theme.CARD_HOVER : Theme.withAlpha(Theme.BASE, 0x99),
+                hover ? Theme.BORDER_STRONG : Theme.BORDER);
         c.drawText(tr, text, bx + (bw - tr.getWidth(text)) / 2, by + 2, hover ? Theme.BRIGHT : Theme.TEXT, false);
         hits.add(new Hit(bx, by, bw, BTN_H, action));
     }
@@ -346,7 +346,7 @@ public class FriendsSection extends Section {
             if (top + 20 > y + h - 40) {
                 break;
             }
-            Theme.box(c, x, top, w, 18, Theme.R_SMALL, Theme.withAlpha(Theme.WARN, 0x22), Theme.withAlpha(Theme.WARN, 0x90));
+            Theme.box(c, x, top, w, 18, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0x99), Theme.BORDER_STRONG);
             String msg = "⚠ Tu cuenta entró desde otro equipo (" + WHEN.format(Instant.ofEpochMilli(d.created())) + ")";
             c.drawText(tr, tr.trimToWidth(msg, w - 130), x + 6, top + 5, Theme.WARN, false);
             mini(c, x + w - 124, top + 3, 50, "Fui yo", Theme.SUCCESS, mouseX, mouseY, () -> FriendsService.deviceOk(d.id()));
@@ -385,10 +385,10 @@ public class FriendsSection extends Section {
         int by = copiedY - 16 - (int) Math.min(3, age / 60);
         c.getMatrices().push();
         c.getMatrices().translate(0, 0, 300);
-        Theme.round(c, bx, by, bw, 13, 6, Theme.withAlpha(Theme.SUCCESS, alpha * 0xE6 / 0xFF));
+        Theme.round(c, bx, by, bw, 13, 6, Theme.withAlpha(Theme.ACCENT, alpha * 0xE6 / 0xFF));
         // Tail pointing at the button.
-        c.fill(copiedX - 2, by + 13, copiedX + 2, by + 14, Theme.withAlpha(Theme.SUCCESS, alpha * 0xE6 / 0xFF));
-        c.fill(copiedX - 1, by + 14, copiedX + 1, by + 15, Theme.withAlpha(Theme.SUCCESS, alpha * 0xE6 / 0xFF));
+        c.fill(copiedX - 2, by + 13, copiedX + 2, by + 14, Theme.withAlpha(Theme.ACCENT, alpha * 0xE6 / 0xFF));
+        c.fill(copiedX - 1, by + 14, copiedX + 1, by + 15, Theme.withAlpha(Theme.ACCENT, alpha * 0xE6 / 0xFF));
         c.drawText(tr, text, bx + 5, by + 3, Theme.withAlpha(0x0A1F12, alpha), false);
         c.getMatrices().pop();
     }

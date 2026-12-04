@@ -31,6 +31,13 @@ public class MessageListView {
     /** Entry of each wrapped line, and the author's name span {from, to} in pixels (null if none). */
     private final List<ChatEntry> lineEntries = new ArrayList<>();
     private final List<int[]> nameSpans = new ArrayList<>();
+    /** True for the small quote line drawn above an answered message. */
+    private final List<Boolean> quoteLines = new ArrayList<>();
+    /** "↩" button of the hovered message: x, y, w, h, and its entry. */
+    private int[] replyBtn;
+    private ChatEntry replyEntry;
+    /** Message under the mouse in the last frame. */
+    private ChatEntry lastHover;
     /** Visible lines of the last frame: first index, top y of the first one. */
     private int shownStart;
     private int shownEnd;
@@ -73,18 +80,33 @@ public class MessageListView {
     public void render(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries, int mouseX, int mouseY) {
         // Borderless: the panel background is the only surface.
         int textWidth = w - 12;
+        key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
         if (key != cacheKey || textWidth != cacheWidth) {
             lines.clear();
             colors.clear();
             lineEntries.clear();
             nameSpans.clear();
+            quoteLines.clear();
             for (ChatEntry e : entries) {
+                chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
+                if (q != null) {
+                    String head = "\u21a9 " + q.sender() + ": ";
+                    String body = tr.trimToWidth(chatutilities.core.chat.Replies.preview(q.body(), 120),
+                            Math.max(20, textWidth - 8 - tr.getWidth(head)));
+                    lines.add(Text.literal(head).withColor(Theme.ACCENT).append(Text.literal(body).withColor(Theme.DIM))
+                            .asOrderedText());
+                    colors.add(Theme.typeColor(e.type()));
+                    lineEntries.add(e);
+                    nameSpans.add(null);
+                    quoteLines.add(true);
+                }
                 boolean first = true;
                 for (OrderedText line : tr.wrapLines(formatter.apply(e), textWidth)) {
                     lines.add(line);
                     colors.add(Theme.typeColor(e.type()));
                     lineEntries.add(e);
                     nameSpans.add(first && !e.fromMe() ? nameSpan(tr, line, e.sender()) : null);
+                    quoteLines.add(false);
                     first = false;
                 }
             }
@@ -115,7 +137,22 @@ public class MessageListView {
         shownEnd = end;
         shownTop = ly;
         int hovered = nameLineAt(mouseX, mouseY);
+        int hoverLine = contains(mouseX, mouseY) && mouseY >= ly ? start + (mouseY - ly) / LINE : -1;
+        ChatEntry hoverEntry = hoverLine >= start && hoverLine < end ? lineEntries.get(hoverLine) : null;
+        replyBtn = null;
+        replyEntry = null;
+        lastHover = hoverEntry;
         for (int i = start; i < end; i++) {
+            if (hoverEntry != null && lineEntries.get(i) == hoverEntry) {
+                c.fill(x + 5, ly, x + w - 6, ly + LINE, Theme.withAlpha(Theme.ACCENT, 0x12));
+            }
+            if (quoteLines.get(i)) {
+                // Quote of an answered message: indented, with its own thin bar.
+                c.fill(x + 8, ly + 1, x + 9, ly + LINE - 1, Theme.withAlpha(Theme.ACCENT, 0xAA));
+                c.drawText(tr, lines.get(i), x + 12, ly + 1, Theme.DIM, false);
+                ly += LINE;
+                continue;
+            }
             c.fill(x + 3, ly + 1, x + 4, ly + LINE - 1, Theme.withAlpha(colors.get(i), 0xCC));
             if (i == hovered) {
                 int[] span = nameSpans.get(i);
@@ -123,6 +160,17 @@ public class MessageListView {
                 c.fill(x + 8 + span[0], ly + LINE - 1, x + 8 + span[1], ly + LINE, Theme.ACCENT);
             }
             c.drawText(tr, lines.get(i), x + 8, ly + 1, Theme.TEXT, true);
+            boolean firstOfEntry = i == 0 || lineEntries.get(i - 1) != lineEntries.get(i) || quoteLines.get(i - 1);
+            if (hoverEntry != null && lineEntries.get(i) == hoverEntry && firstOfEntry
+                    && chatutilities.core.chat.Replies.canReply(hoverEntry)) {
+                int bx = x + w - 20;
+                boolean on = mouseX >= bx && mouseX < bx + 12 && mouseY >= ly && mouseY < ly + LINE;
+                Theme.box(c, bx, ly, 12, LINE, 3, on ? Theme.SELECT : Theme.withAlpha(Theme.BASE, 0xD0),
+                        on ? Theme.withAlpha(Theme.ACCENT, 0xD0) : Theme.BORDER_STRONG);
+                c.drawText(tr, "\u21a9", bx + 3, ly + 1, on ? Theme.ACCENT : Theme.MUTED, false);
+                replyBtn = new int[]{bx, ly, 12, LINE};
+                replyEntry = hoverEntry;
+            }
             ly += LINE;
         }
         c.disableScissor();
@@ -207,6 +255,17 @@ public class MessageListView {
     public ChatEntry nameAt(double mx, double my) {
         int i = nameLineAt(mx, my);
         return i < 0 ? null : lineEntries.get(i);
+    }
+
+    /** Message under the mouse, or null. */
+    public ChatEntry entryAt(double mx, double my) {
+        return contains(mx, my) ? lastHover : null;
+    }
+
+    /** Click on the "↩" of a message: the message to answer, or null. */
+    public ChatEntry replyAt(double mx, double my) {
+        int[] b = replyBtn;
+        return b != null && mx >= b[0] && mx < b[0] + b[2] && my >= b[1] && my < b[1] + b[3] ? replyEntry : null;
     }
 
     /** Click on the "↓ Bajar" button: back to the newest message. */

@@ -169,8 +169,8 @@ public class TeleportSection extends Section {
 
     private void mini(DrawContext c, int bx, int by, int bw, String text, int accent, int mouseX, int mouseY, Runnable action) {
         boolean hover = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + BTN_H;
-        Theme.box(c, bx, by, bw, BTN_H, Theme.R_SMALL, Theme.withAlpha(accent, hover ? 0x60 : 0x30),
-                Theme.withAlpha(accent, hover ? 0xCC : 0x80));
+        Theme.box(c, bx, by, bw, BTN_H, Theme.R_SMALL, hover ? Theme.CARD_HOVER : Theme.withAlpha(Theme.BASE, 0x99),
+                hover ? Theme.BORDER_STRONG : Theme.BORDER);
         c.drawText(tr, text, bx + (bw - tr.getWidth(text)) / 2, by + 2, hover ? Theme.BRIGHT : Theme.TEXT, false);
         hits.add(new Hit(bx, by, bw, BTN_H, action, null));
     }

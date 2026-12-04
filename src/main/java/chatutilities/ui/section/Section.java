@@ -110,6 +110,15 @@ public abstract class Section {
         return false;
     }
 
+    /** Drag inside the section body (after a click the section took); true if handled. */
+    public boolean mouseDragged(double mx, double my, int button) {
+        return false;
+    }
+
+    public boolean mouseReleased(double mx, double my, int button) {
+        return false;
+    }
+
     public boolean mouseScrolled(double mx, double my, double amount) {
         return false;
     }
@@ -171,20 +180,43 @@ public abstract class Section {
     }
 
     protected void drawStatus(DrawContext c, int sx, int sy) {
-        if (!status.isEmpty() && System.currentTimeMillis() < statusUntil) {
-            c.drawText(tr, tr.trimToWidth(status, w - (sx - x)), sx, sy, statusColor, false);
-        }
+        drawStatusToast(c);
     }
 
-    /** Status line on a small dark box, so it stays readable on top of a message list. */
     protected void drawStatusBox(DrawContext c, int sx, int sy) {
-        if (status.isEmpty() || System.currentTimeMillis() >= statusUntil) {
+        drawStatusToast(c);
+    }
+
+    /**
+     * Short floating note centered at the bottom of the section: dark pill, a small dot in the
+     * state color and plain text. It slides in, then fades out; no colored frame.
+     */
+    private void drawStatusToast(DrawContext c) {
+        long now = System.currentTimeMillis();
+        if (status.isEmpty() || now >= statusUntil) {
             return;
         }
-        String text = tr.trimToWidth(status, w - (sx - x) - 12);
-        Theme.box(c, sx - 4, sy - 3, tr.getWidth(text) + 8, 14, Theme.R_SMALL,
-                Theme.withAlpha(Theme.BASE, 0xEE), Theme.withAlpha(statusColor, 0x99));
-        c.drawText(tr, text, sx, sy, statusColor, false);
+        long shown = 6000L - (statusUntil - now);
+        float in = Math.min(1f, shown / 180f);
+        float out = Math.min(1f, (statusUntil - now) / 400f);
+        float alpha = Math.min(in, out);
+        int a = Math.round(alpha * 255);
+        if (a < 8) {
+            return;
+        }
+        String text = tr.trimToWidth(status, w - 40);
+        int tw = tr.getWidth(text);
+        int bw = tw + 22;
+        int bh = 16;
+        int bx = x + (w - bw) / 2;
+        int by = y + h - bh - 6 + Math.round((1f - in) * 6);
+        var m = c.getMatrices();
+        m.push();
+        m.translate(0, 0, 400);
+        Theme.round(c, bx, by, bw, bh, bh / 2, Theme.withAlpha(Theme.BASE, Math.round(a * 0.92f)));
+        Theme.round(c, bx + 7, by + 6, 4, 4, 2, Theme.withAlpha(statusColor, a));
+        c.drawText(tr, text, bx + 15, by + 4, Theme.withAlpha(Theme.BRIGHT, a), false);
+        m.pop();
     }
 
     protected void heading(DrawContext c, String text, int hx, int hy) {

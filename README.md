@@ -23,7 +23,8 @@ Panel de utilidades para el servidor DiosesMon (Minecraft 1.21.1, Fabric). Reún
 - **Dos diseños**, se cambian con ⇄ o en Configuración > Comandos:
   - **Lateral**: secciones y comandos rápidos en columnas al lado del panel. Cada columna puede ir a la izquierda o a la derecha. Si los comandos no caben, se achican un poco y luego se desplazan con la rueda o con las flechas ▲ ▼.
   - **Horizontal**: comandos rápidos arriba del panel y secciones en una franja al fondo del panel.
-- **Secciones**: Chat, TP, Pagos, Amigos e Info.
+- **Secciones**: Chat, TP, Pagos, Amigos, Info, Homes y Protecciones.
+- **Mover**: mantén el clic derecho en la cabecera para mover el panel. Las barras se mueven con sus puntitos ⋮ y se giran con ↻. Todo se acomoda con cuadrícula e imán.
 - **Clic derecho en cualquier nombre** del chat, privados, raids, TP, pagos, amigos o baltop: TPA | TPH, MSG, PAGAR, INV. RAID y + AMIGO. Si tienes un TP pendiente con esa persona, el botón cambia a **Cancelar TP**.
 
 ## Accesos rápidos
@@ -91,6 +92,30 @@ El botón **AFK** está **verde** si no estás AFK y **rojo** si lo estás; mien
 
 - **Baltop**: ranking de Pokédólares, Battle Points y Safari Points con páginas. Clic en un jugador muestra su tiempo de juego.
 - **Tiempo de juego**: escribe un nick y pulsa Ver, o pulsa **Mi tiempo**.
+
+## Homes
+
+- Tus homes y los del clan, juntando todas las páginas del menú del clan.
+- Categorías propias: crea, renombra, borra y arrastra homes con clic derecho.
+- Buscador y un icono a elección (cualquier ítem del juego) para cada home.
+
+## Protecciones
+
+- **Mis protecciones**: las tuyas y en las que eres miembro, con información, TP en un clic y alias.
+- **Aquí**: la protección donde estás, con tamaño, fecha, dueños, veteranos y miembros.
+- La lista se guarda; se vuelve a pedir solo si cambió o con ↻.
+- Categorías, buscador e iconos como en Homes.
+
+## Responder mensajes privados
+
+- Pasa el mouse por un mensaje privado y pulsa **↩**, o haz doble clic sobre él.
+- Sale "Respondiendo a…" sobre la caja de texto. El mensaje se envía normal por el chat.
+- Los jugadores con el mod ven la cita encima, como en WhatsApp. El texto citado nunca sale de tu PC: solo viaja una huella para que el otro mod la encuentre en su propio chat.
+
+## Guardería
+
+- Avisos de crianza iniciada, huevo listo y eclosión, con sonidos propios.
+- Temporizador de cada hueco en pantalla.
 
 ## Avisos, animación y tamaños
 

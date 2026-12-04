@@ -15,7 +15,7 @@ import java.util.function.Function;
 /** Settings, independent from the main panel. Every change is saved immediately. */
 public class ConfigScreen extends ScaledScreen {
     public enum Tab {
-        ALERTS("Avisos"), SOUNDS("Sonidos"), SIZES("Tamaños"), COMMANDS("Comandos"), THEME("Tema");
+        ALERTS("Avisos"), SOUNDS("Sonidos"), SIZES("Tamaños"), COMMANDS("Panel"), THEME("Tema");
 
         final String label;
 
@@ -70,7 +70,7 @@ public class ConfigScreen extends ScaledScreen {
     @Override
     protected void initScaled() {
         pw = Math.min(width - 16, 390);
-        ph = Math.min(height - 16, 260);
+        ph = Math.min(height - 16, 296);
         px = (width - pw) / 2;
         py = (height - ph) / 2;
         int bx = px + 12;
@@ -88,6 +88,8 @@ public class ConfigScreen extends ScaledScreen {
         }
         note = "";
         labels.clear();
+        // Line between the switches of the tab and the action buttons at the bottom.
+        sepY = py + ph - 36;
         int by = py + 34;
         int half = (bw - 4) / 2;
         ModConfig cfg = ModConfig.get();
@@ -119,36 +121,72 @@ public class ConfigScreen extends ScaledScreen {
             toggle(bx + half + 4, by, half, "Ocultar chat MC", c -> c.hideVanillaChat, c -> c.hideVanillaChat = !c.hideVanillaChat);
             by += 22;
             toggle(bx, by, half, "Aviso de amistad", c -> c.friendNotice, c -> c.friendNotice = !c.friendNotice);
+            toggle(bx + half + 4, by, half, "Avisos de crianza", c -> c.breedNotices, c -> c.breedNotices = !c.breedNotices);
+            by += 22;
+            int third = (bw - 8) / 3;
+            toggle(bx, by, third, "Huevo listo", c -> c.eggReadyNotice, c -> c.eggReadyNotice = !c.eggReadyNotice);
+            toggle(bx + third + 4, by, third, "Tiempos", c -> c.breedTimer, c -> c.breedTimer = !c.breedTimer);
+            toggle(bx + 2 * (third + 4), by, bw - 2 * (third + 4), "Legendario", c -> c.legendNotice, c -> c.legendNotice = !c.legendNotice);
         }
         if (tab == Tab.COMMANDS) {
-            addDrawableChild(new UiButton(bx, by, bw, 18, "Dise\u00f1o: " + (cfg.panelLayout == 1 ? "Horizontal" : "Lateral"),
+            int resetW = 22;
+            boolean lateral = cfg.panelLayout == 0;
+            int third = lateral ? (bw - resetW - 12) / 3 : bw - resetW - 4;
+            addDrawableChild(new UiButton(bx, by, third, 18, "Dise\u00f1o: " + (cfg.panelLayout == 1 ? "Horizontal" : "Lateral"),
                     UiButton.Style.NORMAL, () -> {
                 cfg.panelLayout = cfg.panelLayout == 1 ? 0 : 1;
                 save();
-            }).tooltip("Clic para cambiar a " + (cfg.panelLayout == 1 ? "Lateral" : "Horizontal")));
-            by += 22;
-            if (cfg.panelLayout == 0) {
-                int sideW = (bw - 4) / 2;
-                addDrawableChild(new UiButton(bx, by, sideW, 18, "Secciones: " + (cfg.panelSide == 1 ? "Derecha" : "Izquierda"),
+            }).tooltip("Clic para cambiar a " + (cfg.panelLayout == 1 ? "Lateral" : "Horizontal")
+                    + "\nEn el panel: mant\u00e9n clic derecho en la cabecera para moverlo."));
+            if (lateral) {
+                addDrawableChild(new UiButton(bx + third + 4, by, third, 18, "Secciones: " + (cfg.panelSide == 1 ? "Derecha" : "Izquierda"),
                         UiButton.Style.NORMAL, () -> {
                     cfg.panelSide = cfg.panelSide == 1 ? 0 : 1;
+                    cfg.secDX = 0;
+                    cfg.secDY = 0;
                     save();
                 }).tooltip("Clic para cambiar a " + (cfg.panelSide == 1 ? "Izquierda" : "Derecha")));
-                addDrawableChild(new UiButton(bx + sideW + 4, by, bw - sideW - 4, 18, "Comandos: " + (cfg.quickSide == 1 ? "Derecha" : "Izquierda"),
+                addDrawableChild(new UiButton(bx + 2 * (third + 4), by, third, 18, "Comandos: " + (cfg.quickSide == 1 ? "Derecha" : "Izquierda"),
                         UiButton.Style.NORMAL, () -> {
                     cfg.quickSide = cfg.quickSide == 1 ? 0 : 1;
+                    cfg.quickDX = 0;
+                    cfg.quickDY = 0;
                     save();
                 }).tooltip("Clic para cambiar a " + (cfg.quickSide == 1 ? "Izquierda" : "Derecha")));
-                by += 22;
             }
-            by += 4;
+            addDrawableChild(new UiButton(bx + bw - resetW, by, resetW, 18, "\u21ba", UiButton.Style.NORMAL, () -> {
+                cfg.resetPanel();
+                save();
+            }).tooltip("Restablecer el panel: posici\u00f3n, orientaci\u00f3n y orden de botones"));
+            by += 24;
+            labels.add(new Object[]{"Secciones", bx, by, Theme.ACCENT});
+            by += 12;
+            java.util.List<chatutilities.ui.section.Section> secs = MainPanelScreen.allSections();
+            int scols = 3;
+            int sw = (bw - 4 * (scols - 1)) / scols;
+            for (int i = 0; i < secs.size(); i++) {
+                chatutilities.ui.section.Section sec = secs.get(i);
+                boolean on = !cfg.sectionOff.contains(sec.id());
+                addDrawableChild(new UiButton(bx + (i % scols) * (sw + 4), by + (i / scols) * 21, sw, 18, sec.title(),
+                        on ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
+                    if (cfg.sectionOff.contains(sec.id())) {
+                        cfg.sectionOff.remove(sec.id());
+                    } else if (secs.size() - cfg.sectionOff.size() > 1) {
+                        cfg.sectionOff.add(sec.id());
+                    }
+                    save();
+                }).icon(sec.icon()).tooltip(on ? "Visible \u00b7 clic para ocultarla" : "Oculta \u00b7 clic para mostrarla"));
+            }
+            by += ((secs.size() + scols - 1) / scols) * 21 + 2;
             labels.add(new Object[]{"Comandos r\u00e1pidos", bx, by, Theme.ACCENT});
+            String hint = "Clic derecho y arrastra para ordenar";
+            labels.add(new Object[]{hint, bx + bw - textRenderer.getWidth(hint), by, Theme.MUTED});
             by += 12;
             chatutilities.core.commands.QuickCommand[] all = chatutilities.core.commands.QuickCommand.values();
             // As many columns as needed to fit above the bottom buttons, whatever the window size.
-            int room = py + ph - 34 - by;
-            int cols = 2;
-            while (cols < 4 && ((all.length + cols - 1) / cols) * 21 > room) {
+            int room = py + ph - 42 - by;
+            int cols = 3;
+            while (cols < 5 && ((all.length + cols - 1) / cols) * 21 > room) {
                 cols++;
             }
             int cw = (bw - 4 * (cols - 1)) / cols;
@@ -159,11 +197,11 @@ public class ConfigScreen extends ScaledScreen {
                 boolean missing = chatutilities.core.commands.ServerCommands.support(q.literal())
                         == chatutilities.core.commands.ServerCommands.Support.NO;
                 boolean on = q.enabled();
-                UiButton b = addDrawableChild(new UiButton(cx, cy, cw, 18, missing ? q.label : q.label + ": " + (on ? "S\u00ed" : "No"),
+                UiButton b = addDrawableChild(new UiButton(cx, cy, cw, 18, textRenderer.trimToWidth(q.label, cw - 8),
                         on && !missing ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
                     q.setEnabled(!q.enabled());
                     save();
-                }));
+                }).tooltip(on ? "Activado \u00b7 clic para quitarlo" : "Desactivado \u00b7 clic para ponerlo"));
                 if (missing) {
                     b.active = false;
                     b.tooltip("Este servidor no tiene el comando");
@@ -172,10 +210,10 @@ public class ConfigScreen extends ScaledScreen {
         }
         if (tab == Tab.SOUNDS) {
             for (Notifier.Category cat : Notifier.Category.values()) {
-                int toneX = bx + 52;
+                int toneX = bx + 64;
                 int playW = 22;
                 int volW = 96;
-                int toneW = bw - 52 - 4 - volW - 4 - playW;
+                int toneW = bw - 64 - 4 - volW - 4 - playW;
                 Notifier.Tone tone = Notifier.tone(cat);
                 button(toneX, by, toneW, tone.label, () -> {
                     Notifier.setTone(cat, Notifier.tone(cat).next());
@@ -187,9 +225,11 @@ public class ConfigScreen extends ScaledScreen {
                 addDrawableChild(new UiButton(vx + volW + 4, by, playW, 18, "▶", UiButton.Style.NORMAL,
                         () -> Notifier.play(cat)).tooltip("Probar"));
                 labels.add(new Object[]{cat.label, bx, by + 5, Theme.TEXT});
-                by += 24;
+                by += 19;
             }
-            note(by + 4, "Pulsa el tono para cambiarlo y oírlo. Arrastra la barra para el volumen. También depende del volumen general del juego.");
+            if (by + 24 < py + ph - 30) {
+                note(by + 4, "Pulsa el tono para cambiarlo y oírlo. Arrastra la barra para el volumen.");
+            }
         }
         if (tab == Tab.SIZES) {
             slider(bx, by, bw, "Panel", 0, 2, 1, cfg.panelSize,
@@ -254,7 +294,8 @@ public class ConfigScreen extends ScaledScreen {
             }
             previewY = by + 2;
         } else if (tab == Tab.ALERTS || tab == Tab.SIZES) {
-            int ay = py + ph - 52;
+            int ay = py + ph - 54;
+            sepY = ay - 8;
             addDrawableChild(new UiButton(bx, ay, half, 20, "Mover avisos", UiButton.Style.NORMAL,
                     () -> client.setScreen(new HudEditorScreen(this))));
             addDrawableChild(new UiButton(bx + half + 4, ay, half, 20, "Restablecer posiciones", UiButton.Style.NORMAL, () -> {
@@ -275,6 +316,7 @@ public class ConfigScreen extends ScaledScreen {
     }
 
     private UiButton updateButton;
+    private int sepY;
 
     /** Label of the update button, following the check and the download. */
     private void refreshUpdate() {
@@ -393,7 +435,7 @@ public class ConfigScreen extends ScaledScreen {
             c.drawText(textRenderer, "Acento", bx, themeY + 5, Theme.TEXT, false);
             c.drawText(textRenderer, "Fondo", bx + half + 4, themeY + 5, Theme.TEXT, false);
         }
-        int bottom = py + ph - 34;
+        int bottom = py + ph - 42;
         int h = bottom - previewY;
         if (h < 30) {
             return;
@@ -572,6 +614,7 @@ public class ConfigScreen extends ScaledScreen {
         if (tab == Tab.THEME) {
             renderTheme(c, mouseX, mouseY);
         }
+        c.fill(px + 12, sepY, px + pw - 12, sepY + 1, Theme.BORDER_STRONG);
     }
 
     @Override

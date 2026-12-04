@@ -44,7 +44,8 @@ public final class Notifier {
     }
 
     public enum Category {
-        TP("TP"), PRIVATE("Privados"), CLAN("Clan"), RAID_INVITE("Inv. raid"), RAID_POST("Raids");
+        TP("TP"), PRIVATE("Privados"), CLAN("Clan"), RAID_INVITE("Inv. raid"), RAID_POST("Raids"),
+        RAID_OFFER("Tiene raid"), TRADE("Comercio"), BREED("Crianza"), EGG("Huevo listo"), LEGEND("Legendario");
 
         public final String label;
 
@@ -64,6 +65,11 @@ public final class Notifier {
             case CLAN -> Tone.parse(cfg.soundClan, Tone.NONE);
             case RAID_INVITE -> Tone.parse(cfg.soundRaidInvite, Tone.BELL);
             case RAID_POST -> Tone.parse(cfg.soundRaidPost, Tone.NONE);
+            case RAID_OFFER -> Tone.parse(cfg.soundRaidOffer, Tone.NONE);
+            case TRADE -> Tone.parse(cfg.soundTrade, Tone.NONE);
+            case BREED -> Tone.parse(cfg.soundBreed, Tone.CHIME);
+            case EGG -> Tone.parse(cfg.soundEgg, Tone.LEVEL);
+            case LEGEND -> Tone.parse(cfg.soundLegend, Tone.BIG_BELL);
         };
     }
 
@@ -75,6 +81,11 @@ public final class Notifier {
             case CLAN -> cfg.soundClan = t.name();
             case RAID_INVITE -> cfg.soundRaidInvite = t.name();
             case RAID_POST -> cfg.soundRaidPost = t.name();
+            case RAID_OFFER -> cfg.soundRaidOffer = t.name();
+            case TRADE -> cfg.soundTrade = t.name();
+            case BREED -> cfg.soundBreed = t.name();
+            case EGG -> cfg.soundEgg = t.name();
+            case LEGEND -> cfg.soundLegend = t.name();
         }
     }
 
@@ -87,6 +98,11 @@ public final class Notifier {
             case CLAN -> cfg.volumeClan;
             case RAID_INVITE -> cfg.volumeRaidInvite;
             case RAID_POST -> cfg.volumeRaidPost;
+            case RAID_OFFER -> cfg.volumeRaidOffer;
+            case TRADE -> cfg.volumeTrade;
+            case BREED -> cfg.volumeBreed;
+            case EGG -> cfg.volumeEgg;
+            case LEGEND -> cfg.volumeLegend;
         };
     }
 
@@ -99,6 +115,11 @@ public final class Notifier {
             case CLAN -> cfg.volumeClan = value;
             case RAID_INVITE -> cfg.volumeRaidInvite = value;
             case RAID_POST -> cfg.volumeRaidPost = value;
+            case RAID_OFFER -> cfg.volumeRaidOffer = value;
+            case TRADE -> cfg.volumeTrade = value;
+            case BREED -> cfg.volumeBreed = value;
+            case EGG -> cfg.volumeEgg = value;
+            case LEGEND -> cfg.volumeLegend = value;
         }
     }
 

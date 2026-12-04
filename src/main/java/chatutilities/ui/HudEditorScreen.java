@@ -2,13 +2,16 @@ package chatutilities.ui;
 
 import chatutilities.core.config.ModConfig;
 import chatutilities.hud.HudOverlay;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 
 /**
- * Drag the notice previews to place them, and drag the gold corner of each one to make it wider
- * or narrower. Positions are saved as screen fractions, widths in pixels.
+ * Drag the notice previews to place them, and drag the gold corner of each one to make it bigger
+ * or smaller. While dragging, a grid and guide lines show up: a notice snaps to the screen center,
+ * to the screen edges and to the edges and centers of the other notices, so two can share a spot
+ * or line up exactly. Hold Shift to move freely. Positions are saved as screen fractions.
  */
 public class HudEditorScreen extends Screen {
     private static final int TP = 0;
@@ -16,58 +19,120 @@ public class HudEditorScreen extends Screen {
     private static final int CLAN = 2;
     private static final int PEND = 3;
     private static final int FRIEND = 4;
-    private static final int COUNT = 5;
+    private static final int BREED = 5;
+    private static final int TIMER = 6;
+    private static final int EGG = 7;
+    private static final int LEGEND = 8;
+    private static final int COUNT = 9;
     /** Unread count shown on the pending-pill preview. */
     private static final int PREVIEW_COUNT = 2;
     private static final int HANDLE = 7;
+    /** Grid cell and how close (in pixels) an edge must come to snap. */
+    private static final int GRID = 10;
+    private static final int SNAP = 5;
+    private static final int GAP = 4;
 
     private final Screen parent;
     private int dragging = -1;
     private int resizing = -1;
     private double offX;
     private double offY;
+    /** Guide lines hit by the last snap, drawn while dragging; -1 when none. */
+    private int guideX = -1;
+    private int guideY = -1;
 
     public HudEditorScreen(Screen parent) {
         super(Text.literal("Mover avisos"));
         this.parent = parent;
     }
 
+    private static TextRenderer tr() {
+        return net.minecraft.client.MinecraftClient.getInstance().textRenderer;
+    }
+
+    private static boolean heads() {
+        return ModConfig.get().clanHeads;
+    }
+
     private int[] rect(int which) {
         return switch (which) {
             case TP -> HudOverlay.tpRect(width, height);
             case MSG -> HudOverlay.msgRect(width, height);
-            case PEND -> HudOverlay.pendingRect(width, height, width(PEND));
+            case PEND -> HudOverlay.pendingRect(width, height, HudOverlay.pendingW(tr(), PREVIEW_COUNT));
             case FRIEND -> HudOverlay.friendRect(width, height);
-            default -> HudOverlay.clanRect(width, height);
+            case BREED -> HudOverlay.breedRect(width, height);
+            case LEGEND -> HudOverlay.legendRect(width, height);
+            case TIMER -> HudOverlay.timerRect(width, height, width(TIMER), height(TIMER));
+            case EGG -> HudOverlay.eggRect(tr(), width, height);
+            default -> heads() ? HudOverlay.headsRect(width, height) : HudOverlay.clanRect(width, height);
+        };
+    }
+
+    /** Size of each preview before its scale. */
+    private static int baseW(int which) {
+        return switch (which) {
+            case TP, MSG, FRIEND, BREED, LEGEND -> HudOverlay.toastW();
+            case PEND -> HudOverlay.pendingW(tr(), PREVIEW_COUNT);
+            case TIMER -> HudOverlay.timerSize(tr(), 2)[0];
+            case EGG -> HudOverlay.eggW(tr());
+            default -> heads() ? Math.round(HudOverlay.headsSize()[0] / HudOverlay.clanScale()) : HudOverlay.clanWidth();
+        };
+    }
+
+    private static int baseH(int which) {
+        return switch (which) {
+            case TP, MSG, FRIEND, BREED, LEGEND -> HudOverlay.TOAST_H;
+            case PEND -> HudOverlay.PEND_H;
+            case TIMER -> HudOverlay.timerSize(tr(), 2)[1];
+            case EGG -> HudOverlay.EGG_H;
+            default -> heads() ? Math.round(HudOverlay.headsSize()[1] / HudOverlay.clanScale()) : HudOverlay.TOAST_H;
         };
     }
 
     /** On-screen size of each preview, after its scale. */
-    private static int height(int which) {
-        return switch (which) {
-            case TP -> HudOverlay.tpBoxH();
-            case MSG, FRIEND -> HudOverlay.toastBoxH();
-            case PEND -> HudOverlay.PEND_H;
-            default -> HudOverlay.clanHeight();
-        };
-    }
-
     private static int width(int which) {
+        if (which == CLAN) {
+            return heads() ? HudOverlay.headsSize()[0] : HudOverlay.clanBoxW();
+        }
+        return Math.round(baseW(which) * scale(which));
+    }
+
+    private static int height(int which) {
+        if (which == CLAN) {
+            return heads() ? HudOverlay.headsSize()[1] : HudOverlay.clanHeight();
+        }
+        return Math.round(baseH(which) * scale(which));
+    }
+
+    /** Every notice has its own scale. */
+    private static float scale(int which) {
+        ModConfig cfg = ModConfig.get();
         return switch (which) {
-            case TP -> HudOverlay.tpBoxW();
-            case MSG, FRIEND -> HudOverlay.toastBoxW();
-            case PEND -> HudOverlay.pendingW(net.minecraft.client.MinecraftClient.getInstance().textRenderer, PREVIEW_COUNT);
-            default -> HudOverlay.clanBoxW();
+            case TP -> cfg.tpScale;
+            case MSG -> cfg.toastScale;
+            case PEND -> cfg.pendScale;
+            case FRIEND -> cfg.frScale;
+            case BREED -> cfg.breedScale;
+            case TIMER -> cfg.timerScale;
+            case EGG -> cfg.eggScale;
+            case LEGEND -> cfg.legScale;
+            default -> cfg.clanScale;
         };
     }
 
-    /** Each notice has its own scale: TP, private messages and clan never share it. */
-    private static float scale(int which) {
-        return switch (which) {
-            case TP -> HudOverlay.tpScale();
-            case MSG, FRIEND -> HudOverlay.toastScale();
-            default -> HudOverlay.clanScale();
-        };
+    private static void setScale(int which, float s) {
+        ModConfig cfg = ModConfig.get();
+        switch (which) {
+            case TP -> cfg.tpScale = s;
+            case MSG -> cfg.toastScale = s;
+            case PEND -> cfg.pendScale = s;
+            case FRIEND -> cfg.frScale = s;
+            case BREED -> cfg.breedScale = s;
+            case TIMER -> cfg.timerScale = s;
+            case EGG -> cfg.eggScale = s;
+            case LEGEND -> cfg.legScale = s;
+            default -> cfg.clanScale = s;
+        }
     }
 
     private boolean visible(int which) {
@@ -79,17 +144,41 @@ public class HudEditorScreen extends Screen {
         c.fill(0, 0, width, height, 0x30000000);
     }
 
+    /** Faint grid, brighter screen-center lines, and the guide the dragged notice snapped to. */
+    private void drawGrid(DrawContext c) {
+        int line = Theme.withAlpha(0xFFFFFF, 0x10);
+        for (int gx = 0; gx < width; gx += GRID * 2) {
+            c.fill(gx, 0, gx + 1, height, line);
+        }
+        for (int gy = 0; gy < height; gy += GRID * 2) {
+            c.fill(0, gy, width, gy + 1, line);
+        }
+        int mid = Theme.withAlpha(Theme.ACCENT, 0x40);
+        c.fill(width / 2, 0, width / 2 + 1, height, mid);
+        c.fill(0, height / 2, width, height / 2 + 1, mid);
+        int hit = Theme.withAlpha(Theme.ACCENT, 0xD0);
+        if (guideX >= 0) {
+            c.fill(guideX, 0, guideX + 1, height, hit);
+        }
+        if (guideY >= 0) {
+            c.fill(0, guideY, width, guideY + 1, hit);
+        }
+    }
+
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
         renderBackground(c, mouseX, mouseY, delta);
-        String help = "Arrastra cada aviso para moverlo · Arrastra la esquina dorada para agrandarlo o achicarlo · ESC para volver";
+        if (dragging >= 0) {
+            drawGrid(c);
+        }
+        String help = "Arrastra para mover · Esquina dorada: tamaño · Se alinea solo (Shift: libre) · ESC para volver";
         c.drawText(textRenderer, help, (width - textRenderer.getWidth(help)) / 2, height - 14, Theme.TEXT, true);
         ModConfig cfg = ModConfig.get();
         int[] tp = rect(TP);
         int[] msg = rect(MSG);
-        HudOverlay.drawToast(c, textRenderer, tp[0], tp[1], HudOverlay.tpScale(), Theme.INFO, "Jugador quiere ir hacia ti",
+        HudOverlay.drawToast(c, textRenderer, tp[0], tp[1], cfg.tpScale, Theme.INFO, "Jugador quiere ir hacia ti",
                 "Pulsa G para responder.", "", cfg.tpNotifications ? 1f : 0.45f);
-        HudOverlay.drawToast(c, textRenderer, msg[0], msg[1], HudOverlay.toastScale(), Theme.SUCCESS, "PRIVADO · Jugador",
+        HudOverlay.drawToast(c, textRenderer, msg[0], msg[1], cfg.toastScale, Theme.SUCCESS, "PRIVADO · Jugador",
                 "Vista previa", "", cfg.messageNotifications ? 1f : 0.45f);
         if (cfg.clanViewer) {
             if (cfg.clanHeads) {
@@ -99,11 +188,20 @@ public class HudEditorScreen extends Screen {
             }
         }
         int[] fr = rect(FRIEND);
-        HudOverlay.drawToast(c, textRenderer, fr[0], fr[1], HudOverlay.toastScale(), HudOverlay.FRIEND_COLOR,
+        HudOverlay.drawToast(c, textRenderer, fr[0], fr[1], cfg.frScale, HudOverlay.FRIEND_COLOR,
                 "SOLICITUD DE AMISTAD", "Jugador quiere ser tu amigo", "", cfg.friendNotice ? 1f : 0.45f);
         int[] pend = rect(PEND);
         String self = client != null && client.player != null ? client.player.getGameProfile().getName() : null;
         HudOverlay.drawPending(c, textRenderer, pend[0], pend[1], PREVIEW_COUNT, self, cfg.pendingPill ? 1f : 0.45f);
+        int[] br = rect(BREED);
+        HudOverlay.drawToast(c, textRenderer, br[0], br[1], cfg.breedScale, Theme.ACCENT,
+                "CRIANZA INICIADA", "Aviso de crianza", "#item:grass", cfg.breedNotices ? 1f : 0.45f);
+        HudOverlay.drawBreedTimer(c, textRenderer, width, height, true);
+        int[] lg = rect(LEGEND);
+        HudOverlay.drawToast(c, textRenderer, lg[0], lg[1], cfg.legScale, chatutilities.core.chat.MessageType.LEGENDARY.color,
+                "¡LEGENDARIO!", "Suicune · Llanura", "#item:legend", cfg.legendNotice ? 1f : 0.45f);
+        int[] egg = rect(EGG);
+        HudOverlay.drawEggBox(c, textRenderer, egg[0], egg[1], cfg.eggReadyNotice ? 1f : 0.45f);
         for (int i = 0; i < COUNT; i++) {
             if (!visible(i)) {
                 continue;
@@ -113,9 +211,6 @@ public class HudEditorScreen extends Screen {
             boolean active = dragging == i || resizing == i;
             Theme.outline(c, r[0] - 2, r[1] - 2, width(i) + 4, height(i) + 4, Theme.R_PANEL + 1,
                     active ? Theme.withAlpha(Theme.ACCENT, 0xCC) : hover ? Theme.BORDER_STRONG : Theme.BORDER);
-            if (i == PEND || i == FRIEND) {
-                continue;
-            }
             int hx = r[0] + width(i) - HANDLE + 2;
             int hy = r[1] + height(i) - HANDLE + 2;
             boolean onHandle = onHandle(i, mouseX, mouseY);
@@ -133,9 +228,6 @@ public class HudEditorScreen extends Screen {
     }
 
     private boolean onHandle(int which, double mx, double my) {
-        if (which == PEND || which == FRIEND) {
-            return false;
-        }
         int[] r = rect(which);
         int hx = r[0] + width(which) - HANDLE + 2;
         int hy = r[1] + height(which) - HANDLE + 2;
@@ -171,38 +263,94 @@ public class HudEditorScreen extends Screen {
         if (which != CLAN || !cfg.clanAttach) {
             return;
         }
-        int[] r = rect(CLAN);
+        int[] box = HudOverlay.clanRect(width, height);
+        int[] pile = HudOverlay.headsRect(width, height);
+        int[] hs = HudOverlay.headsSize();
         if (cfg.clanWidth == 0) {
             cfg.clanWidth = HudOverlay.clanWidth();
         }
         cfg.clanAttach = false;
-        cfg.clanX = Math.max(0f, Math.min(1f, (float) r[0] / Math.max(1, width - HudOverlay.clanBoxW())));
-        cfg.clanY = Math.max(0f, Math.min(1f, (float) r[1] / Math.max(1, height - HudOverlay.clanHeight())));
+        cfg.clanX = frac(box[0], width - HudOverlay.clanBoxW());
+        cfg.clanY = frac(box[1], height - HudOverlay.clanHeight());
+        cfg.headsX = frac(pile[0], width - hs[0]);
+        cfg.headsY = frac(pile[1], height - hs[1]);
+    }
+
+    private static float frac(double pos, int room) {
+        return Math.max(0f, Math.min(1f, (float) (pos / Math.max(1, room))));
+    }
+
+    /**
+     * Best position for one axis: the closest of the targets (screen edges and center, other
+     * notices' edges and centers, or touching them with a small gap) within {@link #SNAP} pixels,
+     * otherwise the nearest grid line. Returns {position, guide line or -1}.
+     */
+    private int[] snapAxis(int pos, int size, int screen, boolean xAxis) {
+        int best = Integer.MAX_VALUE;
+        int bestPos = pos;
+        int guide = -1;
+        java.util.List<int[]> targets = new java.util.ArrayList<>();
+        // {target position of the notice's own start, guide line}
+        targets.add(new int[]{0, 0});
+        targets.add(new int[]{screen - size, screen - 1});
+        targets.add(new int[]{(screen - size) / 2, screen / 2});
+        for (int i = 0; i < COUNT; i++) {
+            if (i == dragging || !visible(i)) {
+                continue;
+            }
+            int[] r = rect(i);
+            int o = xAxis ? r[0] : r[1];
+            int os = xAxis ? width(i) : height(i);
+            targets.add(new int[]{o, o});                          // same start
+            targets.add(new int[]{o + os - size, o + os});         // same end
+            targets.add(new int[]{o + (os - size) / 2, o + os / 2}); // same center
+            targets.add(new int[]{o + os + GAP, o + os});          // right after it
+            targets.add(new int[]{o - size - GAP, o});             // right before it
+        }
+        for (int[] t : targets) {
+            int d = Math.abs(t[0] - pos);
+            if (d <= SNAP && d < best) {
+                best = d;
+                bestPos = t[0];
+                guide = t[1];
+            }
+        }
+        if (guide < 0) {
+            bestPos = Math.round(pos / (float) GRID) * GRID;
+        }
+        return new int[]{Math.max(0, Math.min(screen - size, bestPos)), guide};
     }
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         ModConfig cfg = ModConfig.get();
         if (resizing >= 0) {
-            // The corner scales the whole notice (box, head and text), in 5% steps.
+            // The corner scales the whole notice, in 5% steps.
             int[] r = rect(resizing);
-            int base = resizing == CLAN ? HudOverlay.clanWidth() : HudOverlay.toastW();
-            float s = (float) ((mx - r[0]) / Math.max(1, base));
+            float s = (float) ((mx - r[0]) / Math.max(1, baseW(resizing)));
             s = ModConfig.clampScale(Math.round(s * 20f) / 20f);
-            switch (resizing) {
-                case TP -> cfg.tpScale = s;
-                case MSG -> cfg.toastScale = s;
-                default -> cfg.clanScale = s;
-            }
+            setScale(resizing, s);
             return true;
         }
         if (dragging < 0) {
             return super.mouseDragged(mx, my, button, dx, dy);
         }
-        float fx = (float) ((mx - offX) / Math.max(1, width - width(dragging)));
-        float fy = (float) ((my - offY) / Math.max(1, height - height(dragging)));
-        fx = Math.max(0f, Math.min(1f, fx));
-        fy = Math.max(0f, Math.min(1f, fy));
+        int w = width(dragging);
+        int h = height(dragging);
+        int px = (int) Math.round(mx - offX);
+        int py = (int) Math.round(my - offY);
+        guideX = -1;
+        guideY = -1;
+        if (!hasShiftDown()) {
+            int[] sx = snapAxis(px, w, width, true);
+            int[] sy = snapAxis(py, h, height, false);
+            px = sx[0];
+            py = sy[0];
+            guideX = sx[1];
+            guideY = sy[1];
+        }
+        float fx = frac(px, width - w);
+        float fy = frac(py, height - h);
         switch (dragging) {
             case TP -> {
                 cfg.tpX = fx;
@@ -220,9 +368,31 @@ public class HudEditorScreen extends Screen {
                 cfg.frX = fx;
                 cfg.frY = fy;
             }
+            case BREED -> {
+                cfg.breedX = fx;
+                cfg.breedY = fy;
+            }
+            case TIMER -> {
+                cfg.timerX = fx;
+                cfg.timerY = fy;
+            }
+            case EGG -> {
+                cfg.eggX = fx;
+                cfg.eggY = fy;
+            }
+            case LEGEND -> {
+                cfg.legX = fx;
+                cfg.legY = fy;
+            }
             default -> {
-                cfg.clanX = fx;
-                cfg.clanY = fy;
+                // Heads and full messages keep separate places.
+                if (heads()) {
+                    cfg.headsX = fx;
+                    cfg.headsY = fy;
+                } else {
+                    cfg.clanX = fx;
+                    cfg.clanY = fy;
+                }
             }
         }
         return true;
@@ -233,6 +403,8 @@ public class HudEditorScreen extends Screen {
         if (dragging >= 0 || resizing >= 0) {
             dragging = -1;
             resizing = -1;
+            guideX = -1;
+            guideY = -1;
             ModConfig.save();
             return true;
         }

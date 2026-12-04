@@ -2,6 +2,10 @@
 #
 # Uso (en PowerShell, dentro de la carpeta ChatUtilitiesDiosesMon):
 #   .\publicar.ps1 1.1.0 "Arreglos de raids y pagos"
+#   .\publicar.ps1 1.3.0 "Resumen corto" -NotasArchivo notas.md
+#
+# "Notas" es el resumen corto que ve el juego al avisar de la actualizacion. Si das
+# -NotasArchivo (Markdown), ese texto va a la pagina de la release en GitHub.
 #
 # Hace esto:
 #   1. Pone la version en gradle.properties y compila el mod.
@@ -11,7 +15,8 @@
 
 param(
     [Parameter(Mandatory = $true)][string]$Version,
-    [string]$Notas = ""
+    [string]$Notas = "",
+    [string]$NotasArchivo = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,8 +57,9 @@ Write-Host ""
 # 3. Publicar
 $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
 if (-not $gh -and (Test-Path "C:\Program Files\GitHub CLI\gh.exe")) { $gh = "C:\Program Files\GitHub CLI\gh.exe" }
+$notasGh = if ($NotasArchivo) { @("--notes-file", (Resolve-Path $NotasArchivo).Path) } else { @("--notes", $Notas) }
 if ($gh) {
-    & $gh release create "v$Version" $jar (Join-Path $out "latest.json") --repo $repo --title "ChatUtilities DiosesMon $Version" --notes $Notas
+    & $gh release create "v$Version" $jar (Join-Path $out "latest.json") --repo $repo --title "ChatUtilities DiosesMon $Version" @notasGh
     Write-Host "Release v$Version publicada en https://github.com/$repo/releases" -ForegroundColor Green
 } else {
     Write-Host "Ahora en GitHub (se abre solo):" -ForegroundColor Yellow

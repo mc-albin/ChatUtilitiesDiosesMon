@@ -24,8 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Two folder tabs. "Pagos": {@code /pay <player> <currency> <amount>} with a two-step
- * confirmation. "Historial": every payment, confirmed, rejected or waiting for the server.
+ * One tab with two cards: on the left the form, {@code /pay <player> <currency> <amount>} with a
+ * two-step confirmation; on the right the history, every payment, confirmed, rejected or waiting
+ * for the server.
  */
 public class PaySection extends Section {
     private static final long CONFIRM_MS = 5000L;
@@ -44,11 +45,13 @@ public class PaySection extends Section {
     private String amountDraft = "";
     private long armedUntil;
     private String armedCommand = "";
-    private int tab;
     private int scroll;
     private int listTop;
     private int formX;
     private int formW;
+    /** History card: x, width and the list's left and right edges. */
+    private int histX;
+    private int histW;
 
     @Override
     public String id() {
@@ -66,33 +69,14 @@ public class PaySection extends Section {
     }
 
     @Override
-    public List<String> tabs() {
-        return List.of("Pagos", "Historial");
-    }
-
-    @Override
-    public int selectedTab() {
-        return tab;
-    }
-
-    @Override
-    public void selectTab(int index) {
-        if (index != tab) {
-            tab = index;
-            screen.relayout();
-        }
-    }
-
-    @Override
     protected void build() {
         picker = null;
         pay = null;
         currencies.clear();
-        if (tab != 0) {
-            return;
-        }
-        formW = Math.min(FORM_W, w);
-        formX = x + (w - formW) / 2;
+        formW = Math.max(200, Math.min(FORM_W, w * 44 / 100));
+        formX = x;
+        histX = formX + formW + 8;
+        histW = x + w - histX;
         int fx = formX + 8;
         int fw = formW - 16;
         int fy = y + 8;
@@ -157,7 +141,6 @@ public class PaySection extends Section {
     /** Opens the form with this player already chosen (from the name menu). */
     public void prefill(String name) {
         playerDraft = name;
-        tab = 0;
         disarm();
     }
 
@@ -206,7 +189,7 @@ public class PaySection extends Section {
             return;
         }
         if (!ServerCommands.usable("pay")) {
-            status("El servidor no ofrece /pay.", Theme.DANGER);
+            status("Los pagos no est\u00e1n disponibles aqu\u00ed.", Theme.DANGER);
             return;
         }
         if (ServerCommands.payCurrency(currency.id) == ServerCommands.Support.NO) {
@@ -216,7 +199,7 @@ public class PaySection extends Section {
         long now = System.currentTimeMillis();
         if (now < armedUntil && command.equals(armedCommand)) {
             ServerCommands.send(command);
-            status("Pago enviado. Mira su estado en Historial.", Theme.SUCCESS);
+            status("Pago enviado. Su estado sale a la derecha.", Theme.SUCCESS);
             amount.setText("");
             disarm();
             return;
@@ -239,11 +222,8 @@ public class PaySection extends Section {
 
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
-        if (tab == 0) {
-            renderForm(c);
-        } else {
-            renderHistory(c, mouseX, mouseY);
-        }
+        renderForm(c);
+        renderHistory(c, mouseX, mouseY);
     }
 
     private void renderForm(DrawContext c) {
@@ -280,24 +260,25 @@ public class PaySection extends Section {
         };
     }
 
-    /** Table like the TP history: date, player, amount and state. */
+    /** History card: date, player, amount and state (a short mark when the card is narrow). */
     private void renderHistory(DrawContext c, int mouseX, int mouseY) {
-        int colTime = x + 4;
-        int colName = colTime + tr.getWidth("00/00 00:00") + 18;
-        int colMoney = x + w * 50 / 100;
-        int right = x + w - 8;
-        c.drawText(tr, "Fecha", colTime, y + 2, Theme.DIM, false);
-        c.drawText(tr, "Jugador", colName, y + 2, Theme.DIM, false);
-        c.drawText(tr, "Cantidad", colMoney, y + 2, Theme.DIM, false);
-        c.drawText(tr, "Estado", right - tr.getWidth("Estado"), y + 2, Theme.DIM, false);
-        c.fill(x, y + 13, x + w, y + 14, Theme.BORDER);
-        listTop = y + 17;
+        column(c, histX, y, histW, h, "Historial", null);
+        int lx = histX + 4;
+        int lw = histW - 8;
+        boolean narrow = lw < 250;
+        int colTime = lx + 2;
+        int colName = colTime + tr.getWidth(narrow ? "00:00" : "00/00 00:00") + 14;
+        int right = lx + lw - 4;
+        int colMoney = narrow ? right - 14 - tr.getWidth("-1.000.000 $") : lx + lw * 50 / 100;
+        listTop = y + COLUMN_HEAD + 4;
         List<PayHistory.Payment> all = ChatUtilitiesCore.PAYS.list();
         if (all.isEmpty()) {
-            c.drawText(tr, "Aún no hay pagos.", colTime, listTop + 4, Theme.FAINT, false);
+            c.drawText(tr, "A\u00fan no hay pagos.", colTime, listTop + 4, Theme.FAINT, false);
             return;
         }
-        int bottom = y + h;
+        int x = lx;
+        int w = lw;
+        int bottom = y + h - 4;
         int visible = Math.max(1, (bottom - listTop) / ROW);
         scroll = Math.max(0, Math.min(scroll, Math.max(0, all.size() - visible)));
         long now = System.currentTimeMillis();
@@ -314,10 +295,11 @@ public class PaySection extends Section {
             int ty = ry + 3;
             Instant at = Instant.ofEpochMilli(p.time);
             boolean isToday = at.atZone(ZoneId.systemDefault()).toLocalDate().equals(today);
-            c.drawText(tr, (isToday ? TIME : DAY).format(at), colTime, ty, Theme.FAINT, false);
+            c.drawText(tr, (isToday || narrow ? TIME : DAY).format(at), colTime, ty, Theme.FAINT, false);
             c.drawText(tr, p.outgoing ? "↑" : "↓", colName - 11, ty, p.outgoing ? Theme.INFO : Theme.SUCCESS, false);
             c.drawText(tr, tr.trimToWidth(p.player, colMoney - colName - 6), colName, ty, Theme.TEXT, false);
             String money = (p.outgoing ? "-" : "+") + PayCommand.format(Long.toString(p.amount)) + " " + unit(p);
+            money = tr.trimToWidth(money, right - colMoney - (narrow ? 12 : tr.getWidth("Sin confirmar") + 4));
             c.drawText(tr, money, colMoney, ty, p.rejected ? Theme.FAINT : p.outgoing ? Theme.DANGER_SOFT : Theme.SUCCESS, false);
             String state;
             int color;
@@ -337,7 +319,12 @@ public class PaySection extends Section {
                 state = "Sin confirmar";
                 color = Theme.WARN;
             }
-            c.drawText(tr, state, right - tr.getWidth(state), ty, color, false);
+            if (narrow) {
+                String mark = !p.outgoing || p.confirmed ? "\u2714" : p.rejected ? "\u2716" : "\u2026";
+                c.drawText(tr, mark, right - tr.getWidth(mark), ty, color, false);
+            } else {
+                c.drawText(tr, state, right - tr.getWidth(state), ty, color, false);
+            }
             ry += ROW;
         }
         if (all.size() > visible) {
@@ -360,7 +347,7 @@ public class PaySection extends Section {
     /** History row: right click opens the name menu, left click opens the form with that player. */
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        if (tab != 1 || mx < x || mx >= x + w || my < listTop || my >= y + h) {
+        if (mx < histX || mx >= histX + histW || my < listTop || my >= y + h - 4) {
             return false;
         }
         List<PayHistory.Payment> all = ChatUtilitiesCore.PAYS.list();
@@ -377,6 +364,7 @@ public class PaySection extends Section {
         if (button == 0 && ChatText.validName(player)) {
             prefill(player);
             screen.relayout();
+            status("Jugador elegido: " + player, Theme.MUTED);
             return true;
         }
         return false;
@@ -384,7 +372,7 @@ public class PaySection extends Section {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double amount) {
-        if (tab == 1 && mx >= x && mx < x + w && my >= y && my < y + h) {
+        if (mx >= histX && mx < histX + histW && my >= y && my < y + h) {
             scroll = Math.max(0, scroll - 3 * (int) Math.signum(amount));
             return true;
         }

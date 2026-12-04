@@ -29,8 +29,16 @@ public class BubbleListView {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
 
-    private record Bubble(boolean mine, String peer, List<OrderedText> lines, int width, String time, int height) {
+    private record Bubble(ChatEntry entry, boolean mine, String peer, List<OrderedText> lines, int width, String time,
+                          int height, chatutilities.core.chat.Replies.Quote quote, String quoteText) {
     }
+
+    private static final int QUOTE_H = 22;
+    /** "↩" button of the hovered bubble: x, y, w, h, and its entry. */
+    private int[] replyBtn;
+    private ChatEntry replyEntry;
+    /** Message row under the mouse in the last frame. */
+    private ChatEntry hoverEntry;
 
     private int x;
     private int y;
@@ -62,8 +70,18 @@ public class BubbleListView {
         cacheKey = Long.MIN_VALUE;
     }
 
+    private int mouseX = Integer.MIN_VALUE;
+    private int mouseY = Integer.MIN_VALUE;
+
+    public void render(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries, int mx, int my) {
+        mouseX = mx;
+        mouseY = my;
+        render(c, tr, key, entries);
+    }
+
     public void render(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries) {
         int maxText = Math.max(40, (int) (w * 0.68f) - PAD * 2);
+        key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
         if (key != cacheKey || w != cacheWidth) {
             List<Bubble> out = new ArrayList<>();
             int sum = 0;
@@ -79,7 +97,14 @@ public class BubbleListView {
                 boolean isToday = at.atZone(ZoneId.systemDefault()).toLocalDate().equals(today);
                 String time = (isToday ? TIME : DAY).format(at);
                 int bh = lines.size() * LINE + PAD * 2 - 1;
-                out.add(new Bubble(mine, e.peer(), lines, lw + PAD * 2, time, bh));
+                chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
+                String qt = "";
+                if (q != null) {
+                    qt = tr.trimToWidth(chatutilities.core.chat.Replies.preview(q.body(), 120), maxText - 8);
+                    lw = Math.max(lw, Math.max(tr.getWidth(qt), tr.getWidth(q.sender())) + 8);
+                    bh += QUOTE_H + 2;
+                }
+                out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt));
                 sum += bh + GAP;
             }
             bubbles = out;
@@ -96,6 +121,9 @@ public class BubbleListView {
         int max = Math.max(0, total - h + 4);
         scroll = Math.max(0, Math.min(scroll, max));
         Theme.scissor(c, x, y, x + w, y + h);
+        replyBtn = null;
+        replyEntry = null;
+        hoverEntry = null;
         int by = y + h - 2 + scroll;
         for (int i = bubbles.size() - 1; i >= 0; i--) {
             Bubble b = bubbles.get(i);
@@ -130,23 +158,58 @@ public class BubbleListView {
 
     private void drawBubble(DrawContext c, TextRenderer tr, Bubble b, int by) {
         int timeW = tr.getWidth(b.time());
+        int bx = b.mine() ? x + w - 8 - b.width() : x + 4 + HEAD + 3;
+        // The whole row counts, so the mouse can reach the "↩" beside the time without losing it.
+        boolean hover = mouseX >= x && mouseX < x + w && mouseY >= by && mouseY < by + b.height()
+                && mouseY >= y && mouseY < y + h;
+        if (hover) {
+            hoverEntry = b.entry();
+        }
         if (b.mine()) {
-            int bx = x + w - 8 - b.width();
             Theme.box(c, bx, by, b.width(), b.height(), Theme.R_CARD, Theme.withAlpha(Theme.ACCENT, 0x40),
-                    Theme.withAlpha(Theme.ACCENT, 0x99));
-            drawLines(c, tr, b, bx + PAD, by + PAD, Theme.BRIGHT);
+                    Theme.withAlpha(Theme.ACCENT, hover ? 0xD0 : 0x99));
             c.drawText(tr, b.time(), bx - 4 - timeW, by + b.height() - 9, Theme.FAINT, false);
         } else {
             PlayerSkinDrawer.draw(c, PlayerHeads.get(b.peer()), x + 2, by + 2, HEAD);
-            int bx = x + 4 + HEAD + 3;
             Theme.box(c, bx, by, b.width(), b.height(), Theme.R_CARD, Theme.withAlpha(Theme.BASE, 0xD0),
-                    Theme.BORDER_STRONG);
-            drawLines(c, tr, b, bx + PAD, by + PAD, Theme.TEXT);
+                    hover ? Theme.withAlpha(Theme.ACCENT, 0x99) : Theme.BORDER_STRONG);
             c.drawText(tr, b.time(), bx + b.width() + 4, by + b.height() - 9, Theme.FAINT, false);
+        }
+        int ty = by + PAD;
+        if (b.quote() != null) {
+            // The answered message, inside the bubble like WhatsApp: a darker plate with a gold bar.
+            int qw = b.width() - PAD * 2;
+            Theme.round(c, bx + PAD, ty, qw, QUOTE_H, 3, Theme.withAlpha(0x000000, 0x55));
+            c.fill(bx + PAD, ty, bx + PAD + 2, ty + QUOTE_H, Theme.ACCENT);
+            c.drawText(tr, b.quote().sender(), bx + PAD + 5, ty + 2, Theme.ACCENT, false);
+            c.drawText(tr, b.quoteText(), bx + PAD + 5, ty + 12, Theme.MUTED, false);
+            ty += QUOTE_H + 2;
+        }
+        drawLines(c, tr, b, bx + PAD, ty, b.mine() ? Theme.BRIGHT : Theme.TEXT);
+        if (hover && chatutilities.core.chat.Replies.canReply(b.entry())) {
+            int rx = b.mine() ? bx - 4 - timeW - 16 : bx + b.width() + 4 + timeW + 4;
+            int ry = by + b.height() - 11;
+            Theme.box(c, rx, ry, 12, 11, 3, Theme.withAlpha(Theme.BASE, 0xD0), Theme.withAlpha(Theme.ACCENT, 0xC0));
+            c.drawText(tr, "\u21a9", rx + 3, ry + 2, Theme.ACCENT, false);
+            replyBtn = new int[]{rx, ry, 12, 11};
+            replyEntry = b.entry();
         }
     }
 
+    /** Click on the "↩" beside a bubble (or on the bubble itself): the message to answer, or null. */
+    public ChatEntry replyAt(double mx, double my) {
+        int[] r = replyBtn;
+        return r != null && mx >= r[0] - 2 && mx < r[0] + r[2] + 2 && my >= r[1] - 2 && my < r[1] + r[3] + 2
+                ? replyEntry : null;
+    }
+
+    /** Message row under the mouse, or null. */
+    public ChatEntry entryAt(double mx, double my) {
+        return mx >= x && mx < x + w && my >= y && my < y + h ? hoverEntry : null;
+    }
+
     private static void drawLines(DrawContext c, TextRenderer tr, Bubble b, int tx, int ty, int color) {
+        // ty is where the message text starts (below the quote when there is one).
         for (OrderedText line : b.lines()) {
             c.drawText(tr, line, tx, ty, color, false);
             ty += LINE;

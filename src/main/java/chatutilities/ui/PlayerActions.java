@@ -72,7 +72,7 @@ public final class PlayerActions {
             return;
         }
         if (!ServerCommands.usable("raids")) {
-            status.accept("El servidor no ofrece /raids.", Theme.DANGER);
+            status.accept("Las raids no est\u00e1n disponibles aqu\u00ed.", Theme.DANGER);
             return;
         }
         ServerCommands.send("raids invite " + name);
