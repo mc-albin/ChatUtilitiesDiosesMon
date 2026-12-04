@@ -16,7 +16,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
@@ -110,6 +109,7 @@ public final class Updater {
         }
         resumeStaged();
         if (state == State.READY) {
+            startInstaller();
             return;
         }
         fetchLatest();
@@ -202,40 +202,83 @@ public final class Updater {
                 Files.write(file, data);
                 staged = file;
                 state = State.READY;
+                startInstaller();
             } catch (IOException | NoSuchAlgorithmException e) {
                 fail("No se pudo guardar la actualización.");
             }
         });
     }
 
-    /** Game closing: replace the installed jar with the verified download. */
+    /** True once the helper that copies the jar after the game exits is running. */
+    private static volatile boolean helperStarted;
+
+    /** Game closing: make sure the helper that installs the download is running. */
     public static void applyOnExit() {
-        if (state != State.READY || staged == null || !Files.isRegularFile(staged)) {
+        startInstaller();
+    }
+
+    /**
+     * Starts, as soon as a verified download is ready, a small helper that waits for the game to
+     * exit and then copies the new jar over the installed one. Started right away (not when the
+     * game closes) so it also works when the game is closed from the launcher or crashes.
+     */
+    private static synchronized void startInstaller() {
+        if (helperStarted || state != State.READY || staged == null || !Files.isRegularFile(staged)) {
             return;
         }
         Optional<Path> target = installedJar();
         if (target.isEmpty()) {
             return;
         }
-        // Replace the jar only after the game has fully exited (never while classes may still load from it).
-        if (!copyAfterExit(staged, target.get())) {
-            try {
-                Files.copy(staged, target.get(), StandardCopyOption.REPLACE_EXISTING);
-                Files.deleteIfExists(staged);
-            } catch (IOException ignored) {
-                // Stays in config/chatutilities/update; offered again on the next start.
-            }
-        }
+        helperStarted = copyAfterExit(staged, target.get());
     }
 
+    /**
+     * Launchers such as CurseForge run the game inside a Windows job and kill every process of
+     * that job when the game ends, so a helper started directly by the game dies with it before
+     * copying anything. The helper is therefore created through WMI, which puts it outside the
+     * job; if WMI is not available it is started directly as before.
+     */
     private static boolean copyAfterExit(Path from, Path to) {
-        String pid = Long.toString(ProcessHandle.current().pid());
-        String script = "Wait-Process -Id " + pid + " -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; "
-                + "Copy-Item -LiteralPath '" + ps(from) + "' -Destination '" + ps(to) + "' -Force; "
-                + "if ($?) { Remove-Item -LiteralPath '" + ps(from) + "' -Force }";
         try {
-            new ProcessBuilder(List.of("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script))
-                    .start();
+            Path dir = from.getParent();
+            Path script = dir.resolve("instalar.ps1");
+            Path log = dir.resolve("instalar.log");
+            String body = "$ErrorActionPreference = 'Stop'\r\n"
+                    + "$from = '" + ps(from) + "'\r\n"
+                    + "$to = '" + ps(to) + "'\r\n"
+                    + "$log = '" + ps(log) + "'\r\n"
+                    + "Wait-Process -Id " + ProcessHandle.current().pid() + " -ErrorAction SilentlyContinue\r\n"
+                    + "$err = ''\r\n"
+                    + "for ($i = 0; $i -lt 60; $i++) {\r\n"
+                    + "  try {\r\n"
+                    + "    Copy-Item -LiteralPath $from -Destination $to -Force\r\n"
+                    + "    Remove-Item -LiteralPath $from -Force -ErrorAction SilentlyContinue\r\n"
+                    + "    \"$(Get-Date -Format s) instalado en $to\" | Out-File -LiteralPath $log -Encoding utf8\r\n"
+                    + "    exit 0\r\n"
+                    + "  } catch { $err = $_.Exception.Message; Start-Sleep -Seconds 1 }\r\n"
+                    + "}\r\n"
+                    + "\"$(Get-Date -Format s) no se pudo instalar: $err\" | Out-File -LiteralPath $log -Encoding utf8\r\n";
+            // UTF-8 with BOM, so Windows PowerShell reads paths with accents correctly.
+            byte[] text = body.getBytes(StandardCharsets.UTF_8);
+            byte[] withBom = new byte[text.length + 3];
+            withBom[0] = (byte) 0xEF;
+            withBom[1] = (byte) 0xBB;
+            withBom[2] = (byte) 0xBF;
+            System.arraycopy(text, 0, withBom, 3, text.length);
+            Files.write(script, withBom);
+            Files.deleteIfExists(log);
+            String run = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \""
+                    + script.toAbsolutePath() + "\"";
+            String launcher = "$c = '" + run.replace("'", "''") + "'\n"
+                    + "$r = $null\n"
+                    + "try { $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create"
+                    + " -Arguments @{ CommandLine = $c } } catch { }\n"
+                    + "if (-not $r -or $r.ReturnValue -ne 0) { & '" + ps(script) + "' }\n";
+            String encoded = java.util.Base64.getEncoder()
+                    .encodeToString(launcher.getBytes(StandardCharsets.UTF_16LE));
+            new ProcessBuilder(List.of("powershell", "-NoProfile", "-WindowStyle", "Hidden",
+                    "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded)).start();
             return true;
         } catch (IOException e) {
             return false;
