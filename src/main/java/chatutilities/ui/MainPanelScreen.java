@@ -146,6 +146,52 @@ public class MainPanelScreen extends ScaledScreen {
         allSections();
         String last = ModConfig.get().lastSection;
         current = sections.stream().filter(s -> s.id().equals(last)).findFirst().orElse(sections.get(0));
+        if (NewsTour.due()) {
+            tour = new NewsTour(this);
+        }
+    }
+
+    // ---- "what's new" walk ----
+
+    private NewsTour tour;
+
+    void tourDone() {
+        tour = null;
+    }
+
+    /** Opens a section (and one of its tabs) for the walk. */
+    void tourShow(String id, int tab) {
+        sections.stream().filter(s -> s.id().equals(id) && shown.contains(s)).findFirst().ifPresent(this::select);
+        if (tab >= 0 && current.id().equals(id) && current.selectedTab() != tab) {
+            current.selectTab(tab);
+        }
+    }
+
+    int[] tourHead() {
+        return headRect();
+    }
+
+    int[] tourBody() {
+        return new int[]{px, bodyY, pw, py + ph - bodyY};
+    }
+
+    int[] tourSectionButton(String id) {
+        for (int i = 0; i < shown.size() && i < sectionButtons.size(); i++) {
+            if (shown.get(i).id().equals(id)) {
+                UiButton b = sectionButtons.get(i);
+                return new int[]{b.getX(), b.getY(), b.getWidth(), b.getHeight()};
+            }
+        }
+        return tourBody();
+    }
+
+    int[] tourTab(int index) {
+        for (int[] r : tabRects) {
+            if (r[2] == index) {
+                return new int[]{r[0], py, r[1], bodyY - py};
+            }
+        }
+        return tourBody();
     }
 
     /**
@@ -197,7 +243,8 @@ public class MainPanelScreen extends ScaledScreen {
     private static List<Section> createSections() {
         return List.of(new ChatSection(), new TeleportSection(), new PaySection(),
                 new chatutilities.ui.section.FriendsSection(), new chatutilities.ui.section.StatsSection(),
-                new chatutilities.ui.section.HomesSection(), new chatutilities.ui.section.ProtectionsSection());
+                new chatutilities.ui.section.HomesSection(), new chatutilities.ui.section.ProtectionsSection(),
+                new chatutilities.ui.section.TradeSection());
     }
 
     public <T extends Element & Drawable & Selectable> T addChild(T widget) {
@@ -739,6 +786,14 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseDraggedScaled(double mx, double my, int button, double dx, double dy) {
+        if (headPress) {
+            headMX = mx;
+            headMY = my;
+            if (Math.abs(mx - headSX) + Math.abs(my - headSY) > 3) {
+                headDrag = true;
+            }
+            return true;
+        }
         if (dragMode != 0) {
             dragX = mx;
             dragY = my;
@@ -755,6 +810,20 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseReleasedScaled(double mx, double my, int button) {
+        if (headPress) {
+            headPress = false;
+            if (headDrag) {
+                int[] sp = snapHead(mx, my);
+                headDrag = false;
+                chatutilities.core.config.ModConfig cfg = chatutilities.core.config.ModConfig.get();
+                cfg.profileSide = sp[0];
+                cfg.profilePos = sp[1];
+                chatutilities.core.config.ModConfig.save();
+            } else {
+                client.setScreen(new ProfileScreen(this, chatutilities.core.ChatUtilitiesCore.self()));
+            }
+            return true;
+        }
         if (dragMode == 0) {
             if (current.mouseReleased(mx, my, button)) {
                 return true;
@@ -1088,15 +1157,17 @@ public class MainPanelScreen extends ScaledScreen {
         renderBackground(c, mouseX, mouseY, delta);
         int body = Theme.panel();
         Theme.round(c, px, bodyY, pw, ph - TAB_H, Theme.R_PANEL, body);
+        drawBookmark(c, mouseX, mouseY);
         renderTabs(c, mouseX, mouseY, body);
         // Header: icon, title, thin line below.
         c.drawItem(current.icon(), px + 6, bodyY + 3);
-        int titleMax = updateButton != null && updateButton.visible ? updateButton.getX() - (px + 26) - 6 : pw / 2;
+        int titleX = px + 26;
+        int titleMax = updateButton != null && updateButton.visible ? updateButton.getX() - titleX - 6 : pw / 2;
         String title = textRenderer.trimToWidth(current.header(), Math.max(20, titleMax));
-        c.drawText(textRenderer, title, px + 26, bodyY + 7, Theme.TEXT, false);
+        c.drawText(textRenderer, title, titleX, bodyY + 7, Theme.TEXT, false);
         String tag = current.headerTag();
         if (!tag.isEmpty()) {
-            int tx = px + 26 + textRenderer.getWidth(title) + 6;
+            int tx = titleX + textRenderer.getWidth(title) + 6;
             int tw = textRenderer.getWidth(tag) + 8;
             Theme.box(c, tx, bodyY + 5, tw, 12, Theme.R_SMALL, Theme.withAlpha(Theme.WARN, 0x30), Theme.withAlpha(Theme.WARN, 0xB0));
             c.drawText(textRenderer, tag, tx + 4, bodyY + 7, Theme.WARN, false);
@@ -1153,6 +1224,10 @@ public class MainPanelScreen extends ScaledScreen {
         current.nameMenu().render(c, textRenderer, mouseX, mouseY);
         renderHatch(c, mouseX, mouseY);
         renderDrag(c);
+        drawHeadTip(c, mouseX, mouseY);
+        if (tour != null) {
+            tour.render(c, textRenderer, mouseX, mouseY, width, height);
+        }
     }
 
     @Override
@@ -1229,9 +1304,105 @@ public class MainPanelScreen extends ScaledScreen {
         return false;
     }
 
+    private static final int MARK = 26;
+
+    /** Profile box being pressed / dragged along the panel edges. */
+    private boolean headPress;
+    private boolean headDrag;
+    private double headSX;
+    private double headSY;
+    private double headMX;
+    private double headMY;
+
+    /** Your profile: a small framed box with your head, stuck to the panel's edge (drag it to move it). */
+    private int[] headRect() {
+        if (headDrag) {
+            int[] sp = snapHead(headMX, headMY);
+            return headAt(sp[0], sp[1]);
+        }
+        chatutilities.core.config.ModConfig cfg = chatutilities.core.config.ModConfig.get();
+        return headAt(cfg.profileSide, cfg.profilePos);
+    }
+
+    /**
+     * Box joined to the outside of the panel's frame (not over it): on side 1 (left) or 2 (right)
+     * at {@code pos} percent of its height, or 3 (below) at {@code pos} percent of its width.
+     * Moves to the other side when it would leave the screen.
+     */
+    private int[] headAt(int side, int pos) {
+        pos = Math.max(0, Math.min(100, pos));
+        if (side != 2 && side != 3) {
+            side = 1;
+        }
+        if (side == 1 && px < MARK) {
+            side = 2;
+        } else if (side == 2 && px + pw + MARK > width) {
+            side = 1;
+        } else if (side == 3 && py + ph + MARK > height) {
+            side = 1;
+        }
+        int top = bodyY + 4;
+        int along = side == 3 ? px + 6 + (pw - 12 - MARK) * pos / 100 : top + (py + ph - 4 - MARK - top) * pos / 100;
+        return switch (side) {
+            case 3 -> new int[]{along, py + ph, MARK, MARK};
+            case 2 -> new int[]{px + pw, along, MARK, MARK};
+            default -> new int[]{px - MARK, along, MARK, MARK};
+        };
+    }
+
+    /** Nearest side of the frame to the mouse and the place along it: {side, pos}. */
+    private int[] snapHead(double mx, double my) {
+        double dBottom = my > py + ph ? my - (py + ph) : Double.MAX_VALUE;
+        double dLeft = Math.abs(mx - px);
+        double dRight = Math.abs(mx - (px + pw));
+        int side = dBottom < Math.min(dLeft, dRight) ? 3 : dLeft <= dRight ? 1 : 2;
+        int top = bodyY + 4;
+        double pos = side == 3
+                ? (mx - px - 6 - MARK / 2.0) * 100 / Math.max(1, pw - 12 - MARK)
+                : (my - top - MARK / 2.0) * 100 / Math.max(1, py + ph - 4 - MARK - top);
+        return new int[]{side, (int) Math.round(Math.max(0, Math.min(100, pos)))};
+    }
+
+    private void drawBookmark(DrawContext c, int mouseX, int mouseY) {
+        int[] r = headRect();
+        boolean hover = inside(r, mouseX, mouseY);
+        // Outer frame like the panel, then an inner square around the head.
+        Theme.box(c, r[0], r[1], r[2], r[3], Theme.R_SMALL, Theme.panel(),
+                hover ? Theme.withAlpha(Theme.ACCENT, 0xDD) : Theme.BORDER_STRONG);
+        Theme.box(c, r[0] + 3, r[1] + 3, r[2] - 6, r[3] - 6, Theme.R_SMALL, Theme.withAlpha(0, 0x70),
+                hover ? Theme.withAlpha(Theme.ACCENT, 0x99) : Theme.BORDER);
+        net.minecraft.client.gui.PlayerSkinDrawer.draw(c,
+                chatutilities.core.players.PlayerHeads.get(chatutilities.core.ChatUtilitiesCore.self()), r[0] + 5, r[1] + 5, 16);
+        headHover = hover && !headDrag;
+    }
+
+    private boolean headHover;
+
+    /** Tooltip of the profile box, drawn last so nothing covers it. */
+    private void drawHeadTip(DrawContext c, int mouseX, int mouseY) {
+        if (headHover) {
+            c.getMatrices().push();
+            c.getMatrices().translate(0, 0, 500);
+            c.drawTooltip(textRenderer, List.of(net.minecraft.text.Text.literal("Mi perfil"),
+                    net.minecraft.text.Text.literal("Arrastra para moverlo").withColor(Theme.FAINT)), mouseX, mouseY);
+            c.getMatrices().pop();
+        }
+    }
+
     @Override
     protected boolean mouseClickedScaled(double mx, double my, int button) {
+        if (tour != null) {
+            tour.click(mx, my, button);
+            return true;
+        }
         if (current.nameMenu().mouseClicked(mx, my, button, current.menuHost())) {
+            return true;
+        }
+        if (button == 0 && inside(headRect(), mx, my)) {
+            headPress = true;
+            headDrag = false;
+            headSX = headMX = mx;
+            headSY = headMY = my;
             return true;
         }
         if (hatchClicked(mx, my)) {
@@ -1278,6 +1449,12 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (tour != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                tour.escape();
+            }
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && dragMode != 0) {
             dragMode = 0;
             return true;

@@ -31,8 +31,23 @@ public class MessageListView {
     /** Entry of each wrapped line, and the author's name span {from, to} in pixels (null if none). */
     private final List<ChatEntry> lineEntries = new ArrayList<>();
     private final List<int[]> nameSpans = new ArrayList<>();
+    /** Where to draw the "has the mod" icon on each line (end of the name), or null. */
+    private final List<int[]> markSpans = new ArrayList<>();
+    private java.util.function.Predicate<ChatEntry> marked;
+
+    /** Draws the mod's icon after the names of the messages this accepts. */
+    public MessageListView marks(java.util.function.Predicate<ChatEntry> p) {
+        this.marked = p;
+        return this;
+    }
     /** True for the small quote line drawn above an answered message. */
     private final List<Boolean> quoteLines = new ArrayList<>();
+    /** 1 on the first of the two rows of a Pokémon card, 2 on the second, 0 elsewhere. */
+    private final List<Integer> cardRows = new ArrayList<>();
+    /** Cards drawn in the last frame: x, y, w, h, and their message. */
+    private final List<int[]> cardRects = new ArrayList<>();
+    private final List<ChatEntry> cardEntries = new ArrayList<>();
+    private static final int CARD_W = 180;
     /** "↩" button of the hovered message: x, y, w, h, and its entry. */
     private int[] replyBtn;
     private ChatEntry replyEntry;
@@ -81,12 +96,18 @@ public class MessageListView {
         // Borderless: the panel background is the only surface.
         int textWidth = w - 12;
         key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
+        key = key * 1_000_003L + chatutilities.core.pokemon.PokeShares.version();
+        if (marked != null) {
+            key = key * 1_000_003L + chatutilities.core.friends.ModPresence.version();
+        }
         if (key != cacheKey || textWidth != cacheWidth) {
+            markSpans.clear();
             lines.clear();
             colors.clear();
             lineEntries.clear();
             nameSpans.clear();
             quoteLines.clear();
+            cardRows.clear();
             for (ChatEntry e : entries) {
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
                 if (q != null) {
@@ -98,15 +119,33 @@ public class MessageListView {
                     colors.add(Theme.typeColor(e.type()));
                     lineEntries.add(e);
                     nameSpans.add(null);
+                    markSpans.add(null);
                     quoteLines.add(true);
+                    cardRows.add(0);
                 }
                 boolean first = true;
+                boolean hasCard = chatutilities.core.pokemon.PokeShares.has(e);
+                if (hasCard) {
+                    OrderedText head = tr.wrapLines(formatter.apply(e), textWidth).get(0);
+                    for (int r = 1; r <= 3; r++) {
+                        lines.add(r == 2 ? head : OrderedText.EMPTY);
+                        colors.add(Theme.typeColor(e.type()));
+                        lineEntries.add(e);
+                        nameSpans.add(r == 2 && !e.fromMe() ? nameSpan(tr, head, e.sender()) : null);
+                        markSpans.add(r == 2 && marked != null && marked.test(e) ? nameSpan(tr, head, e.sender()) : null);
+                        quoteLines.add(false);
+                        cardRows.add(r);
+                    }
+                    continue;
+                }
                 for (OrderedText line : tr.wrapLines(formatter.apply(e), textWidth)) {
                     lines.add(line);
                     colors.add(Theme.typeColor(e.type()));
                     lineEntries.add(e);
                     nameSpans.add(first && !e.fromMe() ? nameSpan(tr, line, e.sender()) : null);
+                    markSpans.add(first && marked != null && marked.test(e) ? nameSpan(tr, line, e.sender()) : null);
                     quoteLines.add(false);
+                    cardRows.add(0);
                     first = false;
                 }
             }
@@ -142,9 +181,24 @@ public class MessageListView {
         replyBtn = null;
         replyEntry = null;
         lastHover = hoverEntry;
+        cardRects.clear();
+        cardEntries.clear();
         for (int i = start; i < end; i++) {
             if (hoverEntry != null && lineEntries.get(i) == hoverEntry) {
                 c.fill(x + 5, ly, x + w - 6, ly + LINE, Theme.withAlpha(Theme.ACCENT, 0x12));
+            }
+            int row = cardRows.get(i);
+            if (row > 0) {
+                if (row == 1 || i == start) {
+                    int head = i - (row - 1) + 1;
+                    int top = ly - (row - 1) * LINE;
+                    drawCard(c, tr, lineEntries.get(i), x + 8 + tr.getWidth(lines.get(head)) + 8, top, mouseX, mouseY);
+                }
+                if (row != 2) {
+                    c.fill(x + 3, ly + 1, x + 4, ly + LINE - 1, Theme.withAlpha(colors.get(i), 0xCC));
+                    ly += LINE;
+                    continue;
+                }
             }
             if (quoteLines.get(i)) {
                 // Quote of an answered message: indented, with its own thin bar.
@@ -160,6 +214,10 @@ public class MessageListView {
                 c.fill(x + 8 + span[0], ly + LINE - 1, x + 8 + span[1], ly + LINE, Theme.ACCENT);
             }
             c.drawText(tr, lines.get(i), x + 8, ly + 1, Theme.TEXT, true);
+            int[] mark = markSpans.get(i);
+            if (mark != null) {
+                chatutilities.ui.section.ChatSection.drawModMark(c, x + 8 + mark[1] + 2, ly, Boolean.TRUE);
+            }
             boolean firstOfEntry = i == 0 || lineEntries.get(i - 1) != lineEntries.get(i) || quoteLines.get(i - 1);
             if (hoverEntry != null && lineEntries.get(i) == hoverEntry && firstOfEntry
                     && chatutilities.core.chat.Replies.canReply(hoverEntry)) {
@@ -184,6 +242,94 @@ public class MessageListView {
     }
 
     private int[] jump;
+
+    /** Small plate of a shared Pokémon: sprite, name, level, nature and perfect IVs. */
+    private void drawCard(DrawContext c, TextRenderer tr, ChatEntry e, int cx, int cy, int mx, int my) {
+        chatutilities.core.pokemon.PokeCard card = chatutilities.core.pokemon.PokeShares.of(e);
+        if (card == null) {
+            net.minecraft.item.ItemStack s = chatutilities.core.pokemon.PokeShares.itemOf(e);
+            if (s != null) {
+                int cw = Math.max(110, Math.min(CARD_W, x + w - 10 - cx));
+                int ch = LINE * 3 - 1;
+                boolean hover = mx >= cx && mx < cx + cw && my >= cy && my < cy + ch;
+                drawItemPlate(c, tr, s, cx, cy, cw, ch, hover);
+                cardRects.add(new int[]{cx, cy, cw, ch});
+                cardEntries.add(e);
+            }
+            return;
+        }
+        int cw = Math.max(110, Math.min(CARD_W, x + w - 10 - cx));
+        int ch = LINE * 3 - 1;
+        boolean hover = mx >= cx && mx < cx + cw && my >= cy && my < cy + ch;
+        int accent = card.shiny() ? 0xFFFFD54F : card.legendary() ? 0xFFC084FC : Theme.ACCENT;
+        Theme.box(c, cx, cy, cw, ch, 4, Theme.withAlpha(accent, hover ? 0x38 : 0x1C), Theme.withAlpha(accent, hover ? 0xDD : 0x77));
+        // Sprite on the left; name and level on the first row, nature, perfect IVs and "Ver ficha" below.
+        c.getMatrices().push();
+        c.getMatrices().translate(cx + 3, cy + 2, 0);
+        c.getMatrices().scale(1.5f, 1.5f, 1f);
+        drawSprite(c, card, 0, 0);
+        c.getMatrices().pop();
+        int tx = cx + 30;
+        String lv = "Nv. " + card.level();
+        c.drawText(tr, tr.trimToWidth(card.shown() + (card.shiny() ? " ✦" : ""), cw - 40 - tr.getWidth(lv)), tx, cy + 4,
+                accent, false);
+        c.drawText(tr, lv, cx + cw - 6 - tr.getWidth(lv), cy + 4, Theme.TEXT, false);
+        String sub = card.nature() + (card.perfect() > 0 ? " · " + card.perfect() + "x31" : "");
+        c.drawText(tr, tr.trimToWidth(sub, cw - 40 - tr.getWidth("Ver ficha")), tx, cy + 16, Theme.MUTED, false);
+        c.drawText(tr, "Ver ficha", cx + cw - 6 - tr.getWidth("Ver ficha"), cy + 16, hover ? accent : Theme.DIM, false);
+        cardRects.add(new int[]{cx, cy, cw, ch});
+        cardEntries.add(e);
+    }
+
+    /** Name colour of an item: its rarity. */
+    public static int itemColor(net.minecraft.item.ItemStack s) {
+        Integer v = s.getName().getStyle().getColor() != null ? (Integer) s.getName().getStyle().getColor().getRgb()
+                : s.getRarity().getFormatting().getColorValue();
+        return v == null ? Theme.BRIGHT : 0xFF000000 | v;
+    }
+
+    /** Plate of a shared item: icon, name, amount and "Ver ítem". */
+    static void drawItemPlate(DrawContext c, TextRenderer tr, net.minecraft.item.ItemStack s, int cx, int cy, int cw, int ch,
+                              boolean hover) {
+        int accent = itemColor(s);
+        Theme.box(c, cx, cy, cw, ch, 4, Theme.withAlpha(accent, hover ? 0x30 : 0x18), Theme.withAlpha(accent, hover ? 0xDD : 0x77));
+        c.getMatrices().push();
+        c.getMatrices().translate(cx + 3, cy + 2, 0);
+        c.getMatrices().scale(1.5f, 1.5f, 1f);
+        try {
+            c.drawItem(s, 0, 0);
+        } catch (RuntimeException ignored) {
+            // nothing drawn
+        }
+        c.getMatrices().pop();
+        int tx = cx + 30;
+        String n = s.getCount() > 1 ? "\u00d7" + s.getCount() : "";
+        c.drawText(tr, tr.trimToWidth(s.getName().getString(), cw - 40 - tr.getWidth(n)), tx, cy + 4, accent, false);
+        c.drawText(tr, n, cx + cw - 6 - tr.getWidth(n), cy + 4, Theme.TEXT, false);
+        String sub = s.hasEnchantments() ? "Encantado" : s.isDamageable() ? (s.getMaxDamage() - s.getDamage()) + "/" + s.getMaxDamage() : "";
+        c.drawText(tr, tr.trimToWidth(sub, cw - 40 - tr.getWidth("Ver ítem")), tx, cy + Math.min(16, ch - 10), Theme.MUTED, false);
+        c.drawText(tr, "Ver ítem", cx + cw - 6 - tr.getWidth("Ver ítem"), cy + Math.min(16, ch - 10), hover ? accent : Theme.DIM, false);
+    }
+
+    /** Cobblemon's sprite of the Pokémon, 16 px. */
+    static void drawSprite(DrawContext c, chatutilities.core.pokemon.PokeCard card, int sx, int sy) {
+        try {
+            c.drawItem(chatutilities.core.pokemon.PokeReader.icon(card), sx, sy);
+        } catch (RuntimeException | LinkageError ignored) {
+            // nothing drawn
+        }
+    }
+
+    /** Click on a shared Pokémon: its message, or null. */
+    public ChatEntry cardAt(double mx, double my) {
+        for (int i = 0; i < cardRects.size(); i++) {
+            int[] r = cardRects.get(i);
+            if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3] && my >= y && my < y + h) {
+                return cardEntries.get(i);
+            }
+        }
+        return null;
+    }
 
     /** Pixel span of the author's name inside the first line of a message, or null. */
     private static int[] nameSpan(TextRenderer tr, OrderedText line, String name) {

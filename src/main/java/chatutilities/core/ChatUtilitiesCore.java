@@ -158,6 +158,11 @@ public final class ChatUtilitiesCore {
     private static long lastRaidPing;
     private static long lastTradePing;
 
+    /** A message made by the mod itself (a shared Pokémon card), handled like a chat line. */
+    public static void inject(ChatEntry entry) {
+        record(entry);
+    }
+
     private static void record(ChatEntry entry) {
         if (!entry.type().isChat()) {
             return;

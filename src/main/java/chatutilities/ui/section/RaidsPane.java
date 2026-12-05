@@ -284,7 +284,7 @@ final class RaidsPane {
             int btnLeft = fx + fw - 6 - 48;
             c.drawText(tr, tr.trimToWidth(f.raid().label(), Math.max(0, btnLeft - fx - 30)), fx + 24, y + 11, Theme.GOLD, false);
             if (f.raid().joinable()) {
-                drawMini(c, btnLeft, y + (FRIEND_CARD - 2 - BTN_H) / 2, 48, "Unirme", Theme.GOLD, mouseX, mouseY, true);
+                drawMini(c, btnLeft, y + (FRIEND_CARD - 2 - BTN_H) / 2, 48, "Unirme", Theme.btn("join"), mouseX, mouseY, true);
             } else {
                 String full = "Llena";
                 c.drawText(tr, full, btnLeft + (48 - tr.getWidth(full)) / 2, y + 6, Theme.FAINT, false);
@@ -346,9 +346,9 @@ final class RaidsPane {
             int by = buttonsTop(ry, rh);
             // TPA turns into Cancel until the request expires, is answered or is cancelled.
             boolean waiting = chatutilities.ui.PlayerActions.openTp(name) != null;
-            drawMini(c, btnLeft, by, BTN_W, waiting ? "Cancel" : "TPA", waiting ? Theme.DANGER : Theme.SUCCESS,
+            drawMini(c, btnLeft, by, BTN_W, waiting ? "Cancel" : "TPA", waiting ? Theme.btn("cancel") : Theme.btn("tpa"),
                     mouseX, mouseY, true);
-            drawMini(c, btnLeft, by + BTN_H + 3, BTN_W, "MSG", Theme.INFO, mouseX, mouseY, true);
+            drawMini(c, btnLeft, by + BTN_H + 3, BTN_W, "MSG", Theme.btn("msg"), mouseX, mouseY, true);
             rowRects.add(new int[]{i, ry, rh});
             ry += rh;
         }
@@ -368,10 +368,7 @@ final class RaidsPane {
     private void drawMini(DrawContext c, int bx, int by, int bw, String text, int accent, int mouseX, int mouseY,
                           boolean strong) {
         boolean hover = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + BTN_H;
-        int fill = Theme.withAlpha(accent, hover ? 0x60 : strong ? 0x38 : 0x18);
-        int border = Theme.withAlpha(accent, hover ? 0xCC : strong ? 0x90 : 0x50);
-        Theme.box(c, bx, by, bw, BTN_H, Theme.R_SMALL, fill, border);
-        c.drawText(tr, text, bx + (bw - tr.getWidth(text)) / 2, by + 2, strong || hover ? Theme.TEXT : Theme.MUTED, false);
+        Theme.relief(c, tr, bx, by, bw, BTN_H, text, accent, hover);
     }
 
     // ---- side column: your raid ----
@@ -439,7 +436,7 @@ final class RaidsPane {
                 boolean friend = RaidParty.isFriendRequest(r);
                 c.drawText(tr, tr.trimToWidth(friend ? "♥ " + r : r, SIDE - 64), sx + 20, cy + 2,
                         friend ? Theme.SUCCESS : Theme.TEXT, false);
-                drawMini(c, sx + SIDE - 6 - 40, cy, 40, "Invitar", Theme.INFO, mouseX, mouseY, true);
+                drawMini(c, sx + SIDE - 6 - 40, cy, 40, "Invitar", Theme.btn("raid"), mouseX, mouseY, true);
                 cy += 13;
             }
         }

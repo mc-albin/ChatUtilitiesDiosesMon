@@ -5,7 +5,7 @@ Panel de utilidades para el servidor DiosesMon (Minecraft 1.21.1, Fabric). Reún
 ## Instalación
 
 1. Copia `ChatUtilitiesDiosesMon.jar` en la carpeta `mods` de tu instancia.
-2. Requisitos: Fabric Loader 0.16 o superior, Fabric API (0.102 o superior para 1.21.1) y Java 21.
+2. Requisitos: Fabric Loader 0.16 o superior, Fabric API (0.102 o superior para 1.21.1), Cobblemon 1.7 o superior y Java 21.
 3. El servidor no necesita instalar nada. El mod es solo de cliente.
 4. No lo instales junto a Amanecer Dorado: los dos usan la misma tecla.
 
@@ -116,6 +116,28 @@ El botón **AFK** está **verde** si no estás AFK y **rojo** si lo estás; mien
 
 - Avisos de crianza iniciada, huevo listo y eclosión, con sonidos propios.
 - Temporizador de cada hueco en pantalla.
+
+## Perfil
+
+- Tu libro: frase, clan (lo lee del servidor), tiempo de juego, Pokémon favorito en 3D, tus 6 mejores Pokémon y hasta 3 especialidades.
+- Se abre con el cuadro de tu cabeza pegado al panel. Arrástralo por el borde izquierdo, derecho o de abajo para moverlo.
+- Cada Pokémon muestra su tamaño (Tiny a Huge) y una ✕ para quitarlo.
+
+## Fichas de Pokémon e ítems
+
+- En Privados y en Clan, la Poké Ball y el cofre junto a Enviar comparten la ficha de un Pokémon o de un ítem.
+- Solo viaja entre jugadores con el mod, por el servidor de Amigos. Nada sale al chat del juego.
+
+## Comercio
+
+- **Tablero**: anuncios de Pokémon, ítems y servicios, con buscador, orden y filtros.
+- **Publicar**: precio en Pokédólares, Battle P. o Safari P., o a cambio de otra cosa. Cada anuncio dura 3 días.
+- **Mis anuncios**: renovar o quitar.
+- **Recados**: mensajes que se guardan 7 días aunque el otro no esté conectado. Una conversación por jugador y, dentro, una por anuncio. Al responder puedes ofrecer un precio.
+
+## Ícono del mod
+
+- Los jugadores con el mod llevan su ícono al final del nombre en Tab, sobre la cabeza y en el chat del clan. Se apaga en Configuración.
 
 ## Avisos, animación y tamaños
 

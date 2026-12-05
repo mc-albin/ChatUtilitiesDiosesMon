@@ -20,6 +20,21 @@ public class UiButton extends ClickableWidget {
     private ItemStack icon = ItemStack.EMPTY;
     /** Optional live colour (ARGB) that tints the fill and border, e.g. the AFK state. */
     private java.util.function.IntSupplier tint;
+    /** When set, drawn as an action button with relief in this colour (see Theme.relief). */
+    private java.util.function.IntSupplier relief;
+
+    /** Drawn with relief in the style's colour (Tema > Botones): only where it was asked for. */
+    private boolean solid;
+
+    public UiButton solid() {
+        this.solid = true;
+        return this;
+    }
+
+    public UiButton relief(java.util.function.IntSupplier color) {
+        this.relief = color;
+        return this;
+    }
 
     public UiButton(int x, int y, int w, int h, String label, Style style, Runnable action) {
         super(x, y, w, h, Text.literal(label));
@@ -86,6 +101,45 @@ public class UiButton extends ClickableWidget {
     protected void renderWidget(DrawContext c, int mouseX, int mouseY, float delta) {
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         boolean hover = isHovered() && active;
+        if (relief != null) {
+            int col = relief.getAsInt();
+            Theme.relief(c, tr, getX(), getY(), width, height, getMessage().getString(),
+                    active ? col : Theme.shade(col, 0.45f), hover);
+            return;
+        }
+        if (solid && texture == null && (style == Style.NORMAL || style == Style.ACCENT || style == Style.SUCCESS
+                || style == Style.DANGER)) {
+            // Solid colour with relief, like the move buttons (colours in Tema > Botones).
+            int col = tint != null ? tint.getAsInt() : switch (style) {
+                case ACCENT -> Theme.btn("main");
+                case SUCCESS -> 0xFF16A34A;
+                case DANGER -> 0xFFDC2626;
+                default -> selected ? Theme.btn("main") : Theme.btn("neutral");
+            };
+            if (!active) {
+                col = Theme.shade(col, 0.45f);
+            }
+            String text = getMessage().getString();
+            if (icon.isEmpty()) {
+                Theme.relief(c, tr, getX(), getY(), width, height, text, col, hover);
+                return;
+            }
+            Theme.relief(c, tr, getX(), getY(), width, height, "", col, hover);
+            if (!active) {
+                c.setShaderColor(0.55f, 0.55f, 0.55f, 1f);
+            }
+            if (text.isEmpty()) {
+                c.drawItem(icon, getX() + (width - 16) / 2, getY() + (height - 16) / 2);
+            } else {
+                c.drawItem(icon, getX() + 4, getY() + (height - 16) / 2);
+            }
+            c.setShaderColor(1f, 1f, 1f, 1f);
+            if (!text.isEmpty()) {
+                String label = tr.trimToWidth(text, Math.max(0, width - 27));
+                c.drawText(tr, label, getX() + 23, getY() + (height - 9) / 2 + 1, 0xFFFFFFFF, true);
+            }
+            return;
+        }
         int fill;
         int border;
         int color;

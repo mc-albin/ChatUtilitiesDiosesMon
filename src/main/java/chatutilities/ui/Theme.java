@@ -227,6 +227,52 @@ public final class Theme {
         return r - (int) Math.round(Math.sqrt(Math.max(0, (double) r * r - d * d)));
     }
 
+    // ---- action buttons (TP, MSG, Pagar...): solid colour with relief, colour chosen in Tema ----
+
+    public static final String[] BTN_KEYS = {"tpa", "msg", "pay", "raid", "friend", "join", "cancel", "profile", "main", "neutral"};
+    public static final String[] BTN_NAMES = {"TP", "MSG", "Pagar", "Raid", "Amigo", "Unirme", "Cancelar", "Perfil", "Principal", "Normal"};
+    private static final int[] BTN_DEFAULTS = {0xFF16A34A, 0xFF2563EB, 0xFFCA8A04, 0xFFEA580C, 0xFF9333EA,
+            0xFFD97706, 0xFFDC2626, 0xFF0891B2, 0xFF2563EB, 0xFF475569};
+    public static final int[] BTN_PALETTE = {0xFF16A34A, 0xFF059669, 0xFF0891B2, 0xFF2563EB, 0xFF4F46E5,
+            0xFF9333EA, 0xFFDB2777, 0xFFDC2626, 0xFFEA580C, 0xFFD97706, 0xFFCA8A04, 0xFF64748B, 0xFF475569};
+
+    /** Colour of an action button kind (see {@link #BTN_KEYS}). */
+    public static int btn(String key) {
+        Integer c = ModConfig.get().btnColors.get(key);
+        if (c != null) {
+            return 0xFF000000 | c;
+        }
+        for (int i = 0; i < BTN_KEYS.length; i++) {
+            if (BTN_KEYS[i].equals(key)) {
+                return BTN_DEFAULTS[i];
+            }
+        }
+        return ACCENT;
+    }
+
+    public static int btnDefault(int i) {
+        return BTN_DEFAULTS[i];
+    }
+
+    /** Button like "Enviar": solid colour, light top edge, darker bottom edge, white text. */
+    public static void relief(DrawContext c, TextRenderer tr, int x, int y, int w, int h, String label, int col,
+                              boolean hover) {
+        int base = hover ? shade(col, 1.18f) : col;
+        int r = Math.min(4, h / 3);
+        round(c, x, y + 1, w, h - 1, r, shade(col, 0.55f));
+        round(c, x, y, w, h - 1, r, base);
+        c.fill(x + r, y + 1, x + w - r, y + 2, withAlpha(0xFFFFFF, hover ? 0x60 : 0x40));
+        String t = tr.trimToWidth(label, w - 4);
+        c.drawText(tr, t, x + (w - tr.getWidth(t)) / 2 + (w % 2 == 0 ? 0 : 1), y + (h - 9) / 2 + 1, 0xFFFFFFFF, true);
+    }
+
+    public static int shade(int argb, float f) {
+        int r = Math.min(255, (int) (((argb >> 16) & 0xFF) * f));
+        int g = Math.min(255, (int) (((argb >> 8) & 0xFF) * f));
+        int b = Math.min(255, (int) ((argb & 0xFF) * f));
+        return 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
     /** Filled rounded rectangle. */
     public static void round(DrawContext c, int x, int y, int w, int h, int r, int color) {
         r = Math.max(0, Math.min(r, Math.min(w, h) / 2));

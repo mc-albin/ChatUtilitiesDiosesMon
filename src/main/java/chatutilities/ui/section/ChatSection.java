@@ -68,8 +68,12 @@ public class ChatSection extends Section {
     }
 
     private final MessageListView generalList = new MessageListView(ChatSection::formatPlayer, "");
-    private final MessageListView clanList = new MessageListView(ChatSection::formatClan, "");
-    private final MessageListView allyList = new MessageListView(ChatSection::formatClan, "");
+    private final MessageListView clanList = new MessageListView(ChatSection::formatClan, "")
+            .marks(e -> chatutilities.core.friends.ModPresence.has(e.sender()));
+    private final MessageListView allyList = new MessageListView(ChatSection::formatClan, "")
+            .marks(e -> chatutilities.core.friends.ModPresence.has(e.sender()));
+    /** Spaces left after a name for the 9 px icon. */
+    public static final String MOD_GAP = "   ";
     private final MessageListView tradeList = new MessageListView(ChatSection::formatPlayer, "");
     private final BubbleListView bubbles = new BubbleListView();
     private final RaidsPane raids = new RaidsPane(this);
@@ -198,6 +202,14 @@ public class ChatSection extends Section {
         int nameColor = rankColor != 0 ? rankColor
                 : e.fromMe() ? Theme.ACCENT : ChatLog.isAlly(e) ? ALLY_COLOR : MessageType.CLAN.color;
         t.append(Text.literal(e.sender()).withColor(nameColor));
+        if (chatutilities.core.friends.ModPresence.has(e.sender())) {
+            // Room for the mod's icon, drawn by the list after the name.
+            t.append(Text.literal(MOD_GAP));
+        }
+        if (chatutilities.core.pokemon.PokeShares.has(e)) {
+            // A shared Pokémon or item: only the name; the card is drawn beside it.
+            return t.append(Text.literal(":").withColor(Theme.MUTED));
+        }
         return t.append(Text.literal(": " + e.body()).withColor(Theme.TEXT));
     }
 
@@ -350,12 +362,72 @@ public class ChatSection extends Section {
             case ALLY -> "Mensaje para la alianza…";
             case PRIVATE -> target.isEmpty() ? "Elige una conversación…" : "Mensaje para " + target + "…";
         };
-        input = add(new UiField(tr, ix, y + h - INPUT_H, iw - 62, INPUT_H, hint));
+        // Share a Pokémon card: Privados (with a conversation open), Clan and Alianza.
+        boolean poke = view == View.CLAN || view == View.ALLY || view == View.PRIVATE && !target.isEmpty();
+        int pk = poke ? (INPUT_H + 4) * 2 : 0;
+        input = add(new UiField(tr, ix, y + h - INPUT_H, iw - 62 - pk, INPUT_H, hint));
         input.setText(drafts.getOrDefault(view, ""));
         View v = view;
         input.setChangedListener(s -> drafts.put(v, s));
-        add(new UiButton(ix + iw - 58, y + h - INPUT_H, 58, INPUT_H, "Enviar", UiButton.Style.ACCENT, this::send));
+        shareBall = null;
+        shareChest = null;
+        if (poke) {
+            // Privados: only when that player is connected with the mod (or not known yet).
+            boolean off = view == View.PRIVATE
+                    && Boolean.FALSE.equals(chatutilities.core.friends.ModPresence.of(target));
+            UiButton ball = add(new UiButton(ix + iw - 62 - INPUT_H * 2 - 4, y + h - INPUT_H, INPUT_H, INPUT_H, "", UiButton.Style.NORMAL,
+                    this::sharePokemon).icon(chatutilities.core.pokemon.PokeReader.item("cobblemon:poke_ball"))
+                    .tooltip(off ? target + " no tiene el mod conectado" : "Compartir un Pokémon"));
+            ball.active = !off;
+            shareBall = ball;
+            UiButton chest = add(new UiButton(ix + iw - 62 - INPUT_H, y + h - INPUT_H, INPUT_H, INPUT_H, "", UiButton.Style.NORMAL,
+                    this::shareItem).icon(new net.minecraft.item.ItemStack(net.minecraft.item.Items.CHEST))
+                    .tooltip(off ? target + " no tiene el mod conectado" : "Compartir un ítem"));
+            chest.active = !off;
+            shareChest = chest;
+        }
+        add(new UiButton(ix + iw - 58, y + h - INPUT_H, 58, INPUT_H, "Enviar", UiButton.Style.ACCENT, this::send).solid());
         focusPending = true;
+    }
+
+    /** Opens the picker; the chosen Pokémon goes to this conversation or to the clan. */
+    private void sharePokemon() {
+        View v = view;
+        String to = target;
+        String who = v == View.PRIVATE ? to : v == View.ALLY ? "tu clan y la alianza" : "tu clan";
+        mc.setScreen(new chatutilities.ui.PokemonPickerScreen(mc.currentScreen, who, card -> {
+            boolean ok = v == View.PRIVATE ? chatutilities.core.pokemon.PokeShares.sendPrivate(to, card)
+                    : chatutilities.core.pokemon.PokeShares.sendClan(card);
+            if (!ok) {
+                status("Sin conexión con Amigos: no se pudo compartir.", Theme.DANGER);
+            } else {
+                list().toBottom();
+                bubbles.toBottom();
+            }
+        }));
+    }
+
+    /** Opens the inventory picker; the chosen item goes to this conversation or to the clan. */
+    private void shareItem() {
+        View v = view;
+        String to = target;
+        String who = v == View.PRIVATE ? to : v == View.ALLY ? "tu clan y la alianza" : "tu clan";
+        mc.setScreen(new chatutilities.ui.ItemPickerScreen(mc.currentScreen, who, stack -> {
+            com.google.gson.JsonObject card = chatutilities.core.pokemon.PokeShares.itemCard(stack);
+            if (card == null) {
+                status("Ese ítem tiene demasiados datos para compartirlo.", Theme.DANGER);
+                return;
+            }
+            String text = chatutilities.core.pokemon.PokeShares.itemLine(stack);
+            boolean ok = v == View.PRIVATE ? chatutilities.core.pokemon.PokeShares.sendPrivate(to, card, text)
+                    : chatutilities.core.pokemon.PokeShares.sendClan(card, text);
+            if (!ok) {
+                status("Sin conexión con Amigos: no se pudo compartir.", Theme.DANGER);
+            } else {
+                list().toBottom();
+                bubbles.toBottom();
+            }
+        }));
     }
 
     /** Puts the cursor in the message box so typing goes straight to the chat. */
@@ -544,6 +616,19 @@ public class ChatSection extends Section {
         shownView = view;
         shownTarget = target;
         shownAt = System.currentTimeMillis();
+        if (presenceSeen != chatutilities.core.friends.ModPresence.version()) {
+            // Someone came or went: only the share buttons change (no rebuild, so typing is not interrupted).
+            presenceSeen = chatutilities.core.friends.ModPresence.version();
+            if (view == View.PRIVATE && !target.isEmpty()) {
+                boolean off = Boolean.FALSE.equals(chatutilities.core.friends.ModPresence.of(target));
+                for (UiButton b : new UiButton[]{shareBall, shareChest}) {
+                    if (b != null) {
+                        b.active = !off;
+                        b.tooltip(off ? target + " no tiene el mod conectado" : b == shareBall ? "Compartir un Pokémon" : "Compartir un ítem");
+                    }
+                }
+            }
+        }
         long rev = ChatUtilitiesCore.LOG.revision();
         switch (view) {
             case GENERAL -> showFiltered(c, generalList, rev, ChatLog.Channel.GENERAL,
@@ -592,10 +677,36 @@ public class ChatSection extends Section {
         list.render(c, tr, filtered.get(view).key, entries, free ? mouseX : Integer.MIN_VALUE, free ? mouseY : Integer.MIN_VALUE);
     }
 
+    private long presenceSeen;
+    private UiButton shareBall;
+    private UiButton shareChest;
+    private static final net.minecraft.util.Identifier MOD_ICON =
+            net.minecraft.util.Identifier.of("chatutilitiesdiosesmon", "icon.png");
+
+    /** The mod's icon: in color when that player is connected with the mod, faded when not. */
+    public static void drawModMark(DrawContext c, int ix, int iy, Boolean on) {
+        if (on == null) {
+            return;
+        }
+        if (!on) {
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            c.setShaderColor(0.45f, 0.45f, 0.45f, 0.55f);
+        }
+        c.drawTexture(MOD_ICON, ix, iy, 9, 9, 0f, 0f, 256, 256, 256, 256);
+        c.setShaderColor(1f, 1f, 1f, 1f);
+    }
+
     private void renderPrivate(DrawContext c, int mouseX, int mouseY, long rev) {
         // Conversation list on the left, a thin gold line, bubbles on the right.
         c.fill(x + PEERS + 3, y, x + PEERS + 4, y + h, Theme.BORDER);
         List<PeerRow> peers = peerItems();
+        List<String> names = new java.util.ArrayList<>();
+        for (PeerRow pr : peers) {
+            if (pr.kind() != PeerRow.TITLE) {
+                names.add(pr.name());
+            }
+        }
+        chatutilities.core.friends.ModPresence.ask(names);
         int ry = y + 20;
         int visibleRows = peerRows();
         peerScroll = Math.max(0, Math.min(peerScroll, peers.size() - visibleRows));
@@ -632,21 +743,22 @@ public class ChatSection extends Section {
             int unread = ChatUtilitiesCore.LOG.unreadPrivate(p);
             PlayerSkinDrawer.draw(c, PlayerHeads.get(p), x + 4, ry + 3, 8);
             int nameColor = sel ? Theme.ACCENT : friend || unread > 0 ? Theme.TEXT : Theme.DIM;
-            String shown = tr.trimToWidth(p, TP_X - 26 - (friend ? 8 : 0));
+            String shown = tr.trimToWidth(p, TP_X - 36 - (friend ? 8 : 0));
             c.drawText(tr, shown, x + 16, ry + 3, nameColor, false);
+            int mark = x + 18 + tr.getWidth(shown);
             if (friend) {
-                c.drawText(tr, "\u25cf", x + 18 + tr.getWidth(shown), ry + 3, Theme.SUCCESS, false);
+                c.drawText(tr, "\u25cf", mark, ry + 3, Theme.SUCCESS, false);
+                mark += 8;
             }
+            drawModMark(c, mark, ry + 2, chatutilities.core.friends.ModPresence.of(p));
             if (unread > 0) {
                 Theme.badge(c, tr, x + TP_X - 4, ry + 2, unread, MessageType.PRIVATE_IN.color);
             }
             int tpRight = TP_X;
             boolean onTp = hover && mouseX >= x + tpRight && mouseX < x + tpRight + TP_W;
             // Red while your TP request to this player is waiting: a click cancels it.
-            int tpColor = chatutilities.ui.PlayerActions.openTp(p) != null ? Theme.DANGER : Theme.SUCCESS;
-            Theme.box(c, x + tpRight, ry + 1, TP_W, 12, 2, Theme.withAlpha(tpColor, onTp ? 0x60 : 0x22),
-                    Theme.withAlpha(tpColor, onTp ? 0xCC : 0x70));
-            c.drawText(tr, "TP", x + tpRight + (TP_W - tr.getWidth("TP")) / 2 + 1, ry + 3, onTp ? Theme.BRIGHT : Theme.MUTED, false);
+            int tpColor = chatutilities.ui.PlayerActions.openTp(p) != null ? Theme.btn("cancel") : Theme.btn("tpa");
+            Theme.relief(c, tr, x + tpRight, ry + 1, TP_W, 12, "TP", tpColor, onTp);
             if (!friend) {
                 boolean onX = hover && mouseX >= x + PEERS - 14;
                 c.drawText(tr, "\u2715", x + PEERS - 7 - tr.getWidth("\u2715") / 2, ry + 3, onX ? Theme.DANGER : Theme.FAINT, false);
@@ -729,6 +841,18 @@ public class ChatSection extends Section {
             return true;
         }
         if (button == 0) {
+            ChatEntry pc = view == View.PRIVATE ? bubbles.cardAt(mx, my) : list().cardAt(mx, my);
+            chatutilities.core.pokemon.PokeCard card = pc == null ? null : chatutilities.core.pokemon.PokeShares.of(pc);
+            String from = pc == null || pc.fromMe() || pc.type() == chatutilities.core.chat.MessageType.PRIVATE_OUT ? "" : pc.sender();
+            if (card != null) {
+                mc.setScreen(new chatutilities.ui.PokeCardScreen(mc.currentScreen, card, from));
+                return true;
+            }
+            net.minecraft.item.ItemStack shared = pc == null ? null : chatutilities.core.pokemon.PokeShares.itemOf(pc);
+            if (shared != null) {
+                mc.setScreen(new chatutilities.ui.ItemCardScreen(mc.currentScreen, shared, from));
+                return true;
+            }
             ChatEntry r = view == View.PRIVATE ? bubbles.replyAt(mx, my) : list().replyAt(mx, my);
             if (r != null) {
                 startReply(r);

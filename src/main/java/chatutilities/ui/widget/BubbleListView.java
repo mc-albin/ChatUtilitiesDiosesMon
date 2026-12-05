@@ -30,10 +30,19 @@ public class BubbleListView {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
 
     private record Bubble(ChatEntry entry, boolean mine, String peer, List<OrderedText> lines, int width, String time,
-                          int height, chatutilities.core.chat.Replies.Quote quote, String quoteText) {
+                          int height, chatutilities.core.chat.Replies.Quote quote, String quoteText,
+                          chatutilities.core.pokemon.PokeCard card, net.minecraft.item.ItemStack item) {
+        boolean shared() {
+            return card != null || item != null;
+        }
     }
 
     private static final int QUOTE_H = 22;
+    private static final int CARD_W = 150;
+    private static final int CARD_H = 30;
+    /** Cards drawn in the last frame: x, y, w, h, and their message. */
+    private final List<int[]> cardRects = new ArrayList<>();
+    private final List<ChatEntry> cardEntries = new ArrayList<>();
     /** "↩" button of the hovered bubble: x, y, w, h, and its entry. */
     private int[] replyBtn;
     private ChatEntry replyEntry;
@@ -82,21 +91,25 @@ public class BubbleListView {
     public void render(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries) {
         int maxText = Math.max(40, (int) (w * 0.68f) - PAD * 2);
         key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
+        key = key * 1_000_003L + chatutilities.core.pokemon.PokeShares.version();
         if (key != cacheKey || w != cacheWidth) {
             List<Bubble> out = new ArrayList<>();
             int sum = 0;
             LocalDate today = LocalDate.now();
             for (ChatEntry e : entries) {
                 boolean mine = e.type() == MessageType.PRIVATE_OUT;
-                List<OrderedText> lines = tr.wrapLines(Text.literal(e.body()), maxText);
-                int lw = 0;
+                chatutilities.core.pokemon.PokeCard card = chatutilities.core.pokemon.PokeShares.of(e);
+                net.minecraft.item.ItemStack item = card == null ? chatutilities.core.pokemon.PokeShares.itemOf(e) : null;
+                boolean shared = card != null || item != null;
+                List<OrderedText> lines = shared ? List.of() : tr.wrapLines(Text.literal(e.body()), maxText);
+                int lw = shared ? Math.min(CARD_W, maxText) : 0;
                 for (OrderedText l : lines) {
                     lw = Math.max(lw, tr.getWidth(l));
                 }
                 Instant at = Instant.ofEpochMilli(e.time());
                 boolean isToday = at.atZone(ZoneId.systemDefault()).toLocalDate().equals(today);
                 String time = (isToday ? TIME : DAY).format(at);
-                int bh = lines.size() * LINE + PAD * 2 - 1;
+                int bh = shared ? CARD_H + PAD * 2 : lines.size() * LINE + PAD * 2 - 1;
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
                 String qt = "";
                 if (q != null) {
@@ -104,7 +117,7 @@ public class BubbleListView {
                     lw = Math.max(lw, Math.max(tr.getWidth(qt), tr.getWidth(q.sender())) + 8);
                     bh += QUOTE_H + 2;
                 }
-                out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt));
+                out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt, card, item));
                 sum += bh + GAP;
             }
             bubbles = out;
@@ -124,6 +137,8 @@ public class BubbleListView {
         replyBtn = null;
         replyEntry = null;
         hoverEntry = null;
+        cardRects.clear();
+        cardEntries.clear();
         int by = y + h - 2 + scroll;
         for (int i = bubbles.size() - 1; i >= 0; i--) {
             Bubble b = bubbles.get(i);
@@ -185,6 +200,16 @@ public class BubbleListView {
             c.drawText(tr, b.quoteText(), bx + PAD + 5, ty + 12, Theme.MUTED, false);
             ty += QUOTE_H + 2;
         }
+        if (b.card() != null) {
+            drawCard(c, tr, b, bx + PAD, ty, b.width() - PAD * 2);
+        } else if (b.item() != null) {
+            int cw = b.width() - PAD * 2;
+            boolean ih = mouseX >= bx + PAD && mouseX < bx + PAD + cw && mouseY >= ty && mouseY < ty + CARD_H
+                    && mouseY >= y && mouseY < y + h;
+            MessageListView.drawItemPlate(c, tr, b.item(), bx + PAD, ty, cw, CARD_H, ih);
+            cardRects.add(new int[]{bx + PAD, ty, cw, CARD_H});
+            cardEntries.add(b.entry());
+        }
         drawLines(c, tr, b, bx + PAD, ty, b.mine() ? Theme.BRIGHT : Theme.TEXT);
         if (hover && chatutilities.core.chat.Replies.canReply(b.entry())) {
             int rx = b.mine() ? bx - 4 - timeW - 16 : bx + b.width() + 4 + timeW + 4;
@@ -201,6 +226,39 @@ public class BubbleListView {
         int[] r = replyBtn;
         return r != null && mx >= r[0] - 2 && mx < r[0] + r[2] + 2 && my >= r[1] - 2 && my < r[1] + r[3] + 2
                 ? replyEntry : null;
+    }
+
+    /** Shared Pokémon inside a bubble: sprite, name, level, nature, perfect IVs. */
+    private void drawCard(DrawContext c, TextRenderer tr, Bubble b, int cx, int cy, int cw) {
+        chatutilities.core.pokemon.PokeCard card = b.card();
+        boolean hover = mouseX >= cx && mouseX < cx + cw && mouseY >= cy && mouseY < cy + CARD_H
+                && mouseY >= y && mouseY < y + h;
+        int accent = card.shiny() ? 0xFFFFD54F : card.legendary() ? 0xFFC084FC : Theme.ACCENT;
+        Theme.round(c, cx, cy, cw, CARD_H, 3, Theme.withAlpha(0x000000, hover ? 0x70 : 0x50));
+        c.fill(cx, cy, cx + 2, cy + CARD_H, accent);
+        c.getMatrices().push();
+        c.getMatrices().translate(cx + 4, cy + 3, 0);
+        c.getMatrices().scale(1.5f, 1.5f, 1f);
+        MessageListView.drawSprite(c, card, 0, 0);
+        c.getMatrices().pop();
+        int tx = cx + 31;
+        c.drawText(tr, tr.trimToWidth(card.shown() + (card.shiny() ? " ✦" : ""), cw - 36), tx, cy + 3, accent, false);
+        String sub = "Nv. " + card.level() + (card.perfect() > 0 ? " · " + card.perfect() + "x31" : "");
+        c.drawText(tr, tr.trimToWidth(sub, cw - 36), tx, cy + 12, Theme.TEXT, false);
+        c.drawText(tr, "Ver ficha", tx, cy + 21, hover ? Theme.ACCENT : Theme.DIM, false);
+        cardRects.add(new int[]{cx, cy, cw, CARD_H});
+        cardEntries.add(b.entry());
+    }
+
+    /** Click on a shared Pokémon: its message, or null. */
+    public ChatEntry cardAt(double mx, double my) {
+        for (int i = 0; i < cardRects.size(); i++) {
+            int[] r = cardRects.get(i);
+            if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3] && my >= y && my < y + h) {
+                return cardEntries.get(i);
+            }
+        }
+        return null;
     }
 
     /** Message row under the mouse, or null. */

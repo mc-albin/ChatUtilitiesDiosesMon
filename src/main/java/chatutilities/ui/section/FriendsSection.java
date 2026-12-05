@@ -163,7 +163,7 @@ public class FriendsSection extends Section {
             addField.setTextPredicate(s -> s.matches("[A-Za-z0-9_\\-]{0,24}"));
             addField.setText(addDraft);
             addField.setChangedListener(t -> addDraft = t);
-            add(new UiButton(x + w - 80, fy, 80, 20, "Agregar", UiButton.Style.ACCENT, this::addFriend))
+            add(new UiButton(x + w - 80, fy, 80, 20, "Agregar", UiButton.Style.ACCENT, this::addFriend).solid())
                     .tooltip("Envía una solicitud de amistad.\nSolo llega a jugadores que usan el mod.");
         } else if (tab == Tab.ADMIN) {
             int fy = y + 30;
@@ -172,10 +172,10 @@ public class FriendsSection extends Section {
             adminField.setText(adminDraft);
             adminField.setChangedListener(t -> adminDraft = t);
             int bx = x + 146;
-            add(new UiButton(bx, fy, 64, 20, "Bloquear", UiButton.Style.DANGER, () -> admin("ban")))
+            add(new UiButton(bx, fy, 64, 20, "Bloquear", UiButton.Style.DANGER, () -> admin("ban")).solid())
                     .tooltip("La cuenta no puede usar Amigos.");
-            add(new UiButton(bx + 68, fy, 76, 20, "Desbloquear", UiButton.Style.NORMAL, () -> admin("unban")));
-            add(new UiButton(bx + 148, fy, 92, 20, "Liberar nombre", UiButton.Style.NORMAL, () -> admin("reset")))
+            add(new UiButton(bx + 68, fy, 76, 20, "Desbloquear", UiButton.Style.NORMAL, () -> admin("unban")).solid());
+            add(new UiButton(bx + 148, fy, 92, 20, "Liberar nombre", UiButton.Style.NORMAL, () -> admin("reset")).solid())
                     .tooltip("Borra la cuenta (amigos y equipos).\nEl próximo que entre con ese nombre crea una nueva.");
         }
     }
@@ -240,6 +240,13 @@ public class FriendsSection extends Section {
     // ---------- drawing ----------
 
     /** Small button drawn by hand, clickable until the next frame. */
+    /** Action button with relief (TPA, MSG, Unirme), in the colour chosen in Tema. */
+    private void relief(DrawContext c, int bx, int by, int bw, String text, int color, int mouseX, int mouseY, Runnable action) {
+        boolean hover = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + BTN_H;
+        Theme.relief(c, tr, bx, by, bw, BTN_H, text, color, hover);
+        hits.add(new Hit(bx, by, bw, BTN_H, action));
+    }
+
     private void mini(DrawContext c, int bx, int by, int bw, String text, int accent, int mouseX, int mouseY, Runnable action) {
         boolean hover = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + BTN_H;
         Theme.box(c, bx, by, bw, BTN_H, Theme.R_SMALL, hover ? Theme.CARD_HOVER : Theme.withAlpha(Theme.BASE, 0x99),
@@ -436,17 +443,17 @@ public class FriendsSection extends Section {
                 }
             });
             bx -= 32;
-            mini(c, bx, by, 28, "MSG", Theme.INFO, mouseX, mouseY, () -> screen.openPrivate(f.name()));
+            relief(c, bx, by, 28, "MSG", Theme.btn("msg"), mouseX, mouseY, () -> screen.openPrivate(f.name()));
             if (f.online()) {
                 // TPA turns into Cancel while your request to this friend is waiting.
                 boolean waiting = chatutilities.ui.PlayerActions.openTp(f.name()) != null;
                 bx -= 40;
-                mini(c, bx, by, 36, waiting ? "Cancel" : "TPA", waiting ? Theme.DANGER : Theme.SUCCESS, mouseX, mouseY,
+                relief(c, bx, by, 36, waiting ? "Cancel" : "TPA", waiting ? Theme.btn("cancel") : Theme.btn("tpa"), mouseX, mouseY,
                         () -> chatutilities.ui.PlayerActions.tpOrCancel(f.name(), this::status));
             }
             if (f.raid() != null && f.raid().joinable()) {
                 bx -= 48;
-                mini(c, bx, by, 44, "Unirme", Theme.GOLD, mouseX, mouseY, () -> {
+                relief(c, bx, by, 44, "Unirme", Theme.btn("join"), mouseX, mouseY, () -> {
                     if (FriendsService.join(f.code())) {
                         status("Pidiendo unirte a la raid de " + f.name() + "…", Theme.SUCCESS);
                     }
@@ -533,7 +540,7 @@ public class FriendsSection extends Section {
         cy += 8;
         c.drawText(tr, "Solo equipos conocidos:", x, cy + 2, Theme.TEXT, false);
         int bx = x + tr.getWidth("Solo equipos conocidos:") + 6;
-        mini(c, bx, cy, 70, s.locked() ? "Activado" : "Desactivado", s.locked() ? Theme.SUCCESS : Theme.FAINT, mouseX, mouseY,
+        relief(c, bx, cy, 70, s.locked() ? "Activado" : "Desactivado", s.locked() ? 0xFF16A34A : Theme.btn("neutral"), mouseX, mouseY,
                 () -> FriendsService.lock(!s.locked()));
         long now = System.currentTimeMillis();
         if (s.locked()) {
@@ -559,7 +566,7 @@ public class FriendsSection extends Section {
                     break;
                 }
                 c.drawText(tr, p.name(), x + 4, cy + 2, Theme.MUTED, false);
-                mini(c, x + 8 + tr.getWidth(p.name()) + 6, cy, 70, "Desbloquear", Theme.ACCENT, mouseX, mouseY,
+                relief(c, x + 8 + tr.getWidth(p.name()) + 6, cy, 70, "Desbloquear", Theme.btn("neutral"), mouseX, mouseY,
                         () -> FriendsService.unblock(p.code()));
                 cy += 15;
             }

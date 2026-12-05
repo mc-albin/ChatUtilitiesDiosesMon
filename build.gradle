@@ -18,11 +18,18 @@ loom {
     }
 }
 
+repositories {
+    // Cobblemon, only to compile against it: every DiosesMon player has it installed.
+    maven { url "https://maven.impactdev.net/repository/development/" }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modCompileOnly("com.cobblemon:fabric:1.7.3+1.21.1") { transitive = false }
+    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:2.0.0"
 }
 
 processResources {

@@ -128,6 +128,16 @@ public final class ModConfig {
     public boolean breedNotices = true;
     public boolean eggReadyNotice = true;
     public boolean breedTimer = true;
+    /** The mod's icon beside players who have it: in the Tab list and above their heads. */
+    public boolean modIconTab = true;
+    public boolean modIconHead = true;
+    /** Where the profile bookmark sticks out of the panel: 0 left edge, 100 right edge. */
+    public int profileMark = 90;
+    /** Side of the panel the profile box sticks out of (0 top, 1 left, 2 right, 3 bottom) and its place along it. */
+    public int profileSide = 1;
+    /** Version whose "what's new" walk was already offered. */
+    public String seenNews = "";
+    public int profilePos = 0;
     public String soundBreed = "CHIME";
     public int volumeBreed = 60;
     public String soundEgg = "LEVEL";
@@ -161,6 +171,8 @@ public final class ModConfig {
     public java.util.List<String> protList = new java.util.ArrayList<>();
     /** Icon chosen by the player: "home:name", "clan:name" or "prot:ID" to an item id. */
     public java.util.Map<String, String> icons = new java.util.HashMap<>();
+    /** Colour of each kind of action button (TP, MSG, Pagar...), chosen in Tema; missing = default. */
+    public java.util.Map<String, Integer> btnColors = new java.util.HashMap<>();
 
     public static class HomeCategory {
         public String name = "";
@@ -327,6 +339,9 @@ public final class ModConfig {
         timerScale = clampScale(timerScale);
         legY = clamp01(legY);
         volumeLegend = Math.max(0, Math.min(100, volumeLegend));
+        if (btnColors == null) {
+            btnColors = new java.util.HashMap<>();
+        }
         if (icons == null) {
             icons = new java.util.HashMap<>();
         }

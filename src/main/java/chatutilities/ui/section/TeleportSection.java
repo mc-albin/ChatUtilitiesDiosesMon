@@ -113,11 +113,11 @@ public class TeleportSection extends Section {
         field.setText(draft);
         picker = new PlayerPicker(field, s -> draft = s, null);
         int bx = x + w - 3 * bw - 8;
-        add(new UiButton(bx, y, bw, 18, "TPA", UiButton.Style.ACCENT, () -> send(false)))
+        add(new UiButton(bx, y, bw, 18, "TPA", UiButton.Style.ACCENT, () -> send(false)).relief(() -> Theme.btn("tpa")))
                 .tooltip("Pedir ir hacia el jugador");
-        add(new UiButton(bx + bw + 4, y, bw, 18, "TPAHERE", UiButton.Style.ACCENT, () -> send(true)))
+        add(new UiButton(bx + bw + 4, y, bw, 18, "TPAHERE", UiButton.Style.ACCENT, () -> send(true)).relief(() -> Theme.btn("tpa")))
                 .tooltip("Pedir que el jugador venga");
-        add(new UiButton(bx + 2 * (bw + 4), y, bw, 18, "Cancelar", UiButton.Style.NORMAL, this::cancelOwn))
+        add(new UiButton(bx + 2 * (bw + 4), y, bw, 18, "Cancelar", UiButton.Style.NORMAL, this::cancelOwn).relief(() -> Theme.btn("cancel")))
                 .tooltip("Cancela tu solicitud enviada");
     }
 

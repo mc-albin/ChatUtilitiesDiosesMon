@@ -6,7 +6,10 @@
   "client": [
     "ChatHudMixin",
     "ScoreboardMixin",
-    "DiosesmonScoreboardMixin"
+    "DiosesmonScoreboardMixin",
+    "PlayerListHudMixin",
+    "PlayerLabelMixin",
+    "TextDisplayMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -366,6 +366,20 @@ public final class HudOverlay {
             drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, bn.title(), bn.line(), "",
                     now - bn.at(), life, icon);
         }
+        // Trade board notices: a note waits on screen until Recados is opened; "Busco" matches fade.
+        boolean breedShown = bn != null && now - bn.at() < window + 2_000L;
+        chatutilities.core.trade.Trade.Notice nn = chatutilities.core.trade.Trade.noteNotice();
+        chatutilities.core.trade.Trade.Notice tn = chatutilities.core.trade.Trade.notice();
+        if (nn != null && !breedShown) {
+            int[] r = breedRect(sw, sh);
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, nn.title(), nn.line(), "",
+                    Math.min(now - nn.at(), 1_000L), Long.MAX_VALUE / 4, new ItemStack(Items.WRITABLE_BOOK));
+        } else if (tn != null && now - tn.at() < window + 2_000L && !breedShown) {
+            int[] r = breedRect(sw, sh);
+            long life = life(Layout.of(mc.textRenderer, tn.title(), tn.line(), toastW()), window);
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, tn.title(), tn.line(), "",
+                    now - tn.at(), life, new ItemStack(Items.SPYGLASS));
+        }
         if (cfg.breedTimer) {
             drawBreedTimer(c, mc.textRenderer, sw, sh, false);
         }

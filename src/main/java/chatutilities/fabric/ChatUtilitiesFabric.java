@@ -83,6 +83,7 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ChatUtilitiesCore.tick();
+            chatutilities.core.friends.ModPresence.tick(client.world != null);
             while (panelKey.wasPressed()) {
                 if (client.player != null && client.currentScreen == null) {
                     client.setScreen(MainPanelScreen.openFromKey(panelKey));

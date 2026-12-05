@@ -109,7 +109,7 @@ public class PaySection extends Section {
                 currency = c;
                 disarm();
                 updateCurrencies();
-            }).tooltip(c.label));
+            }).solid().tooltip(c.label));
             currencies.add(b);
             cx += cw + 3;
         }
@@ -133,9 +133,9 @@ public class PaySection extends Section {
         for (int i = 0; i < QUICK.length; i++) {
             long add = QUICK[i];
             String label = "+" + (add >= 1_000_000 ? add / 1_000_000 + "M" : add / 1_000 + "K");
-            add(new UiButton(fx + i * (qw + 3), fy + 68, qw, 14, label, UiButton.Style.NORMAL, () -> addAmount(add)));
+            add(new UiButton(fx + i * (qw + 3), fy + 68, qw, 14, label, UiButton.Style.NORMAL, () -> addAmount(add)).solid());
         }
-        pay = add(new UiButton(fx, Math.min(fy + 124, y + h - 22), fw, 20, "Pagar", UiButton.Style.ACCENT, this::press));
+        pay = add(new UiButton(fx, Math.min(fy + 124, y + h - 22), fw, 20, "Pagar", UiButton.Style.ACCENT, this::press).solid());
     }
 
     /** Opens the form with this player already chosen (from the name menu). */

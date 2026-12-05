@@ -45,6 +45,16 @@ public class ConfigScreen extends ScaledScreen {
     private final java.util.List<Swatch> swatches = new java.util.ArrayList<>();
     private int themeY;
     private int previewY;
+    /** Chips of the action button colours (Tema): top of the row. */
+    private int btnY = -1;
+
+    private int[] btnChip(int i) {
+        int bx = px + 12;
+        int bw = pw - 24;
+        int cols = 4;
+        int cw = (bw - 4 * (cols - 1)) / cols;
+        return new int[]{bx + (i % cols) * (cw + 4), btnY + 12 + (i / cols) * 20, cw, 16};
+    }
     /** Custom theme: R, G, B sliders of the accent [0..2] and of the background [3..5], and the hex fields. */
     private final chatutilities.ui.widget.UiSlider[] rgb = new chatutilities.ui.widget.UiSlider[6];
     private chatutilities.ui.widget.UiField accentHex;
@@ -127,6 +137,9 @@ public class ConfigScreen extends ScaledScreen {
             toggle(bx, by, third, "Huevo listo", c -> c.eggReadyNotice, c -> c.eggReadyNotice = !c.eggReadyNotice);
             toggle(bx + third + 4, by, third, "Tiempos", c -> c.breedTimer, c -> c.breedTimer = !c.breedTimer);
             toggle(bx + 2 * (third + 4), by, bw - 2 * (third + 4), "Legendario", c -> c.legendNotice, c -> c.legendNotice = !c.legendNotice);
+            by += 22;
+            toggle(bx, by, half, "\u00cdcono del mod en Tab", c -> c.modIconTab, c -> c.modIconTab = !c.modIconTab);
+            toggle(bx + half + 4, by, half, "\u00cdcono junto al nombre", c -> c.modIconHead, c -> c.modIconHead = !c.modIconHead);
         }
         if (tab == Tab.COMMANDS) {
             int resetW = 22;
@@ -254,8 +267,10 @@ public class ConfigScreen extends ScaledScreen {
             by += 22;
             slider(bx, by, bw, "Scoreboard", 40, 100, 5, Math.round(cfg.scoreboardScale * 100),
                     v -> (int) v + "%" + (v >= 100 ? " (normal)" : ""), v -> cfg.scoreboardScale = (float) (v / 100.0));
+
         }
         swatches.clear();
+        btnY = -1;
         if (tab == Tab.THEME) {
             Theme.Preset[] presets = Theme.Preset.values();
             int cols = 4;
@@ -292,6 +307,8 @@ public class ConfigScreen extends ScaledScreen {
                     by += 22;
                 }
             }
+            btnY = by + 4;
+            by = btnY + 12 + ((Theme.BTN_KEYS.length + 3) / 4) * 20;
             previewY = by + 2;
         } else if (tab == Tab.ALERTS || tab == Tab.SIZES) {
             int ay = py + ph - 54;
@@ -396,6 +413,32 @@ public class ConfigScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseClickedScaled(double mx, double my, int button) {
+        if (tab == Tab.THEME && btnY >= 0 && (button == 0 || button == 1)) {
+            for (int i = 0; i < Theme.BTN_KEYS.length; i++) {
+                int[] r = btnChip(i);
+                if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
+                    String key = Theme.BTN_KEYS[i];
+                    if (button == 1) {
+                        ModConfig.get().btnColors.remove(key);
+                    } else {
+                        // Next colour of the palette.
+                        int cur = Theme.btn(key);
+                        int next = Theme.BTN_PALETTE[0];
+                        for (int k = 0; k < Theme.BTN_PALETTE.length; k++) {
+                            if (Theme.BTN_PALETTE[k] == cur) {
+                                next = Theme.BTN_PALETTE[(k + 1) % Theme.BTN_PALETTE.length];
+                                break;
+                            }
+                        }
+                        ModConfig.get().btnColors.put(key, next & 0xFFFFFF);
+                    }
+                    client.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.master(
+                            net.minecraft.sound.SoundEvents.UI_BUTTON_CLICK, 1f));
+                    save();
+                    return true;
+                }
+            }
+        }
         if (button == 0) {
             for (Swatch s : swatches) {
                 if (s.contains(mx, my)) {
@@ -434,6 +477,16 @@ public class ConfigScreen extends ScaledScreen {
         if (active == Theme.Preset.CUSTOM) {
             c.drawText(textRenderer, "Acento", bx, themeY + 5, Theme.TEXT, false);
             c.drawText(textRenderer, "Fondo", bx + half + 4, themeY + 5, Theme.TEXT, false);
+        }
+        if (btnY >= 0) {
+            c.drawText(textRenderer, "Botones", bx, btnY, Theme.TEXT, false);
+            String hint = "Clic: cambiar color \u00b7 Clic derecho: original";
+            c.drawText(textRenderer, hint, bx + bw - textRenderer.getWidth(hint), btnY, Theme.FAINT, false);
+            for (int i = 0; i < Theme.BTN_KEYS.length; i++) {
+                int[] r = btnChip(i);
+                boolean hover = mouseX >= r[0] && mouseX < r[0] + r[2] && mouseY >= r[1] && mouseY < r[1] + r[3];
+                Theme.relief(c, textRenderer, r[0], r[1], r[2], r[3], Theme.BTN_NAMES[i], Theme.btn(Theme.BTN_KEYS[i]), hover);
+            }
         }
         int bottom = py + ph - 42;
         int h = bottom - previewY;

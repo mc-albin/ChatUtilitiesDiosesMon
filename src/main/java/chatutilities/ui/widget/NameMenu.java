@@ -18,7 +18,7 @@ import java.util.function.BiConsumer;
  * <pre>
  *  [ TPA | TPH ] [  MSG  ]
  *  [  PAGAR    ] [INV. RAID]
- *  [       + AMIGO        ]
+ *  [  + AMIGO   ] [ PERFIL  ]
  * </pre>
  * TPA and TPH share one button; while your TP request to that player is waiting it becomes
  * "Cancelar TP".
@@ -65,7 +65,7 @@ public final class NameMenu {
         return (W - 16) / 2;
     }
 
-    /** Button under the mouse: 0 TPA, 1 TPH, 2 MSG, 3 PAGAR, 4 INV. RAID, 5 AMIGO, -1 none. */
+    /** Button under the mouse: 0 TPA, 1 TPH, 2 MSG, 3 PAGAR, 4 INV. RAID, 5 AMIGO, 6 PERFIL, -1 none. */
     private int at(double x, double y) {
         int bw = half();
         int left = mx + 6;
@@ -87,16 +87,19 @@ public final class NameMenu {
             if (x >= right && x < right + bw) {
                 return 4;
             }
-        } else if (y >= r2 && y < r2 + BTN_H && x >= left && x < right + bw) {
-            return 5;
+        } else if (y >= r2 && y < r2 + BTN_H) {
+            if (x >= left && x < left + bw) {
+                return 5;
+            }
+            if (x >= right && x < right + bw) {
+                return 6;
+            }
         }
         return -1;
     }
 
-    private static void box(DrawContext c, TextRenderer tr, int x, int y, int w, String label, int accent, boolean on) {
-        Theme.box(c, x, y, w, BTN_H, Theme.R_SMALL, on ? Theme.CARD_HOVER : Theme.withAlpha(Theme.BASE, 0x99),
-                on ? Theme.BORDER_STRONG : Theme.BORDER);
-        c.drawText(tr, label, x + (w - tr.getWidth(label)) / 2, y + 4, on ? Theme.BRIGHT : Theme.MUTED, false);
+    private static void box(DrawContext c, TextRenderer tr, int x, int y, int w, String label, int color, boolean on) {
+        Theme.relief(c, tr, x, y, w, BTN_H, label, color, on);
     }
 
     public void render(DrawContext c, TextRenderer tr, int mouseX, int mouseY) {
@@ -121,18 +124,20 @@ public final class NameMenu {
         int r1 = r0 + BTN_H + 4;
         int r2 = r1 + BTN_H + 4;
         if (PlayerActions.openTp(name) != null) {
-            box(c, tr, left, r0, bw, "Cancelar TP", Theme.DANGER, hover == 0 || hover == 1);
+            box(c, tr, left, r0, bw, "Cancelar TP", Theme.btn("cancel"), hover == 0 || hover == 1);
         } else {
             // One button split in two halves: TPA on the left, TPAHERE on the right.
-            int h1 = bw / 2;
-            box(c, tr, left, r0, h1, "TPA", Theme.SUCCESS, hover == 0);
-            box(c, tr, left + h1, r0, bw - h1, "TPH", Theme.SUCCESS, hover == 1);
+            int h1 = (bw - 2) / 2;
+            box(c, tr, left, r0, h1, "TPA", Theme.btn("tpa"), hover == 0);
+            box(c, tr, left + h1 + 2, r0, bw - h1 - 2, "TPH", Theme.btn("tpa"), hover == 1);
         }
-        box(c, tr, right, r0, bw, "MSG", MessageType.PRIVATE_IN.color, hover == 2);
-        box(c, tr, left, r1, bw, "PAGAR", Theme.GOLD, hover == 3);
-        box(c, tr, right, r1, bw, "INV. RAID", Theme.WARN, hover == 4);
+        box(c, tr, right, r0, bw, "MSG", Theme.btn("msg"), hover == 2);
+        box(c, tr, left, r1, bw, "PAGAR", Theme.btn("pay"), hover == 3);
+        box(c, tr, right, r1, bw, "INV. RAID", Theme.btn("raid"), hover == 4);
         boolean friend = FriendsService.isFriend(name);
-        box(c, tr, left, r2, bw * 2 + 4, friend ? "♥ Ya es tu amigo" : "+ AMIGO", Theme.ACCENT, hover == 5 && !friend);
+        box(c, tr, left, r2, bw, friend ? "♥ Amigo" : "+ AMIGO",
+                friend ? Theme.shade(Theme.btn("friend"), 0.6f) : Theme.btn("friend"), hover == 5 && !friend);
+        box(c, tr, right, r2, bw, "PERFIL", Theme.btn("profile"), hover == 6);
         c.getMatrices().pop();
     }
 
@@ -173,7 +178,15 @@ public final class NameMenu {
             case 2 -> host.openPrivate(player);
             case 3 -> host.openPay(player);
             case 4 -> host.raidInvite(player);
-            default -> PlayerActions.addFriend(player, status);
+            case 6 -> {
+                var mc = net.minecraft.client.MinecraftClient.getInstance();
+                mc.setScreen(new chatutilities.ui.ProfileScreen(mc.currentScreen, player));
+            }
+            default -> {
+                if (!FriendsService.isFriend(player)) {
+                    PlayerActions.addFriend(player, status);
+                }
+            }
         }
         return true;
     }

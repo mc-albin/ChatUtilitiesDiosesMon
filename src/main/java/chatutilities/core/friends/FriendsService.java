@@ -210,6 +210,12 @@ public final class FriendsService {
 
     /** True once the game server greeted this player after a successful login (see {@link Gate}). */
     private static volatile boolean loggedIn;
+    /** Last time {@link #inDiosesMon()} was true: a server switch inside the network can hide it for a moment. */
+    private static long insideAt;
+    /** Session token of the last login, reused for reconnects until it expires (saves a login each time). */
+    private static volatile String sessionToken;
+    private static volatile String sessionName;
+    private static volatile long sessionUntil;
 
     /** A system line from the game server: the greeting after login opens the friends connection. */
     public static void onServerLine(String clean) {
@@ -240,12 +246,17 @@ public final class FriendsService {
             stop(Status.NOT_CONFIGURED);
             return;
         }
-        if (!inDiosesMon() || !loggedIn) {
+        long now = System.currentTimeMillis();
+        boolean inside = inDiosesMon();
+        if (inside) {
+            insideAt = now;
+        }
+        // Not inside for 30 s in a row (or logged out): close. A short gap (server switch) keeps the socket.
+        if (!loggedIn || (!inside && now - insideAt > 30_000L)) {
             stop(Status.WAITING);
             return;
         }
-        long now = System.currentTimeMillis();
-        if (socket == null && !busy && now >= retryAt) {
+        if (inside && socket == null && !busy && now >= retryAt) {
             startConnect(url);
         }
         ticks++;
@@ -363,6 +374,20 @@ public final class FriendsService {
     }
 
     private static void connect(String url, String name, UUID uuid, String token, int gen) throws Exception {
+        String saved = sessionToken;
+        if (saved != null && name.equalsIgnoreCase(sessionName) && System.currentTimeMillis() < sessionUntil) {
+            try {
+                if (openSocket(url, saved, gen)) {
+                    return;
+                }
+            } catch (Exception e) {
+                // Expired or refused: log in again below.
+            }
+            if (gen != generation) {
+                return;
+            }
+            sessionToken = null;
+        }
         Reply ch = post(url + "/v1/challenge", new JsonObject());
         if (ch.status() != 200 || !ch.body().has("nonce")) {
             fail(gen, message(ch, "El servidor de amigos no responde."), backoff());
@@ -394,20 +419,32 @@ public final class FriendsService {
         if (b.has("secret") && !b.get("secret").isJsonNull()) {
             FriendsIdentity.put(name, new FriendsIdentity.Device(b.get("deviceId").getAsString(), b.get("secret").getAsString()));
         }
-        String ws = url.replaceFirst("^http", "ws") + "/v1/ws?token=" + b.get("token").getAsString();
+        String session = b.get("token").getAsString();
+        sessionToken = session;
+        sessionName = name;
+        sessionUntil = System.currentTimeMillis() + 11 * 3_600_000L; // the server keeps it 12 h
+        openSocket(url, session, gen);
+    }
+
+    /** Opens the socket with a session token; false when this attempt is no longer current. */
+    private static boolean openSocket(String url, String session, int gen) throws Exception {
+        String ws = url.replaceFirst("^http", "ws") + "/v1/ws?token=" + session;
         WebSocket w = HTTP.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
                 .buildAsync(URI.create(ws), new Listener(gen))
                 .get(20, TimeUnit.SECONDS);
         if (gen != generation) {
             w.abort();
-            return;
+            return false;
         }
         socket = w;
+        ModPresence.soon();
+        IO.execute(() -> chatutilities.core.trade.Trade.refreshNotes(true));
         failures = 0;
         error = "";
         forceRaid = true;
         status = Status.ONLINE;
+        return true;
     }
 
     /**
@@ -579,6 +616,57 @@ public final class FriendsService {
                 String qh = s(m, "qh");
                 mc.execute(() -> chatutilities.core.chat.Replies.onMeta(from, h, qs, qh));
             }
+            case "poke" -> {
+                String from = s(m, "from");
+                String ch = s(m, "ch");
+                com.google.gson.JsonElement card = m.get("card");
+                mc.execute(() -> chatutilities.core.pokemon.PokeShares.onReceive(from, ch, card));
+            }
+            case "poke.off" -> ModPresence.set(s(m, "to"), false);
+            case "board" -> {
+                if (m.has("items") && m.get("items").isJsonArray()) {
+                    chatutilities.core.trade.Trade.onBoard(m.getAsJsonArray("items"));
+                }
+            }
+            case "listing" -> chatutilities.core.trade.Trade.onListing(m.get("id").getAsLong(), m.get("card"));
+            case "listing.ok" -> chatutilities.core.trade.Trade.onChanged();
+            case "listing.gone" -> chatutilities.core.trade.Trade.onGone(m.has("id") ? m.get("id").getAsLong() : 0);
+            case "notes" -> {
+                if (m.has("items") && m.get("items").isJsonArray()) {
+                    chatutilities.core.trade.Trade.onNotes(m.getAsJsonArray("items"));
+                }
+            }
+            case "note.new" -> {
+                chatutilities.core.trade.Trade.onNoteNew(s(m, "from"));
+            }
+            case "want.hit" -> chatutilities.core.trade.Trade.notify("LO QUE BUSCAS",
+                    s(m, "by") + " publicó " + s(m, "what"));
+            case "mod.on", "mod.off" -> ModPresence.change(s(m, "name"), t.equals("mod.on"));
+            case "mods" -> {
+                java.util.List<String> on = new java.util.ArrayList<>();
+                if (m.has("on") && m.get("on").isJsonArray()) {
+                    for (com.google.gson.JsonElement n : m.getAsJsonArray("on")) {
+                        on.add(n.getAsString());
+                    }
+                }
+                ModPresence.setAll(on);
+            }
+            case "who" -> {
+                for (String k : new String[]{"on", "off"}) {
+                    if (m.has(k) && m.get(k).isJsonArray()) {
+                        for (com.google.gson.JsonElement n : m.getAsJsonArray(k)) {
+                            ModPresence.set(n.getAsString(), k.equals("on"));
+                        }
+                    }
+                }
+            }
+            case "profile" -> {
+                String name = s(m, "name");
+                com.google.gson.JsonElement data = m.get("data");
+                long up = m.has("updated") ? m.get("updated").getAsLong() : 0;
+                mc.execute(() -> chatutilities.core.profile.Profiles.onProfile(name, data, up));
+            }
+            case "profile.ok" -> notice = new Notice("Perfil guardado.", false, System.currentTimeMillis());
             case "info", "err" -> notice = new Notice(s(m, "text"), t.equals("err"), System.currentTimeMillis());
             default -> {
             }
@@ -689,6 +777,95 @@ public final class FriendsService {
      * Fingerprint of a reply for the other mod users: who answered, the hash of the message and
      * the author and hash of the quoted one. No text. Silent when not connected.
      */
+    /**
+     * Sends a Pokémon card: {@code channel} "pm" to the player {@code to}, or "clan" to every mod
+     * user (each one decides whether the sender is in its clan). False when not connected.
+     */
+    /** Asks for everyone connected with the mod (answered with "mods"). */
+    public static void mods() {
+        WebSocket w = socket;
+        if (w == null) {
+            return;
+        }
+        String text = msg("mods").toString();
+        IO.execute(() -> sendNow(w, text));
+    }
+
+    /** Asks which of these players are connected with the mod (answered with "who"). */
+    public static void who(java.util.List<String> names) {
+        WebSocket w = socket;
+        if (w == null) {
+            return;
+        }
+        JsonObject o = msg("who");
+        com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+        names.forEach(a::add);
+        o.add("names", a);
+        String text = o.toString();
+        IO.execute(() -> sendNow(w, text));
+    }
+
+    /** A trade board message ("board", "listing.add", "note.add"…). False when not connected. */
+    public static boolean tradeAsk(String type, JsonObject fields) {
+        WebSocket w = socket;
+        if (w == null) {
+            return false;
+        }
+        JsonObject o = msg(type);
+        if (fields != null) {
+            fields.entrySet().forEach(e -> o.add(e.getKey(), e.getValue()));
+        }
+        String text = o.toString();
+        if (text.length() > 4500) {
+            return false;
+        }
+        IO.execute(() -> sendNow(w, text));
+        return true;
+    }
+
+    /** Saves your profile book on the server. False when not connected. */
+    public static boolean profileSet(JsonObject data) {
+        WebSocket w = socket;
+        if (w == null) {
+            return false;
+        }
+        JsonObject o = msg("profile.set");
+        o.add("data", data);
+        String text = o.toString();
+        if (text.length() > 16000) {
+            return false;
+        }
+        IO.execute(() -> sendNow(w, text));
+        return true;
+    }
+
+    /** Asks for a player's profile book (answered with "profile"). False when not connected. */
+    public static boolean profileGet(String name) {
+        WebSocket w = socket;
+        if (w == null) {
+            return false;
+        }
+        JsonObject o = msg("profile.get");
+        o.addProperty("name", name);
+        String text = o.toString();
+        IO.execute(() -> sendNow(w, text));
+        return true;
+    }
+
+    public static boolean poke(String channel, String to, JsonObject card) {
+        WebSocket w = socket;
+        if (w == null) {
+            return false;
+        }
+        JsonObject o = msg("poke");
+        o.addProperty("ch", channel);
+        o.addProperty("to", to);
+        o.add("card", card);
+        String text = o.toString();
+        IO.execute(() -> sendNow(w, text));
+        return true;
+    }
+
     public static void reply(String h, String quotedSender, String qh) {
         WebSocket w = socket;
         if (w == null) {
