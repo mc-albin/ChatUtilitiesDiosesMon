@@ -143,6 +143,36 @@ public final class ServerCommands {
         return literals.contains(currencyId) ? Support.YES : Support.NO;
     }
 
+    /**
+     * Literal sub-commands under a path (for example "p", "member") that take one more argument
+     * and can run with it: "p member add &lt;player&gt;" gives "add". Empty when the path is missing.
+     */
+    public static java.util.List<String> playerSubs(String... path) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (!connected() || path.length == 0) {
+            return out;
+        }
+        CommandNode<CommandSource> n = node(path[0]);
+        for (int i = 1; i < path.length && n != null; i++) {
+            n = n.getChild(path[i]);
+        }
+        if (n == null) {
+            return out;
+        }
+        for (CommandNode<CommandSource> c : n.getChildren()) {
+            if (!(c instanceof com.mojang.brigadier.tree.LiteralCommandNode)) {
+                continue;
+            }
+            for (CommandNode<CommandSource> arg : c.getChildren()) {
+                if (arg instanceof com.mojang.brigadier.tree.ArgumentCommandNode && arg.getCommand() != null) {
+                    out.add(c.getName());
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
     private static CommandNode<CommandSource> node(String literal) {
         CommandDispatcher<CommandSource> d = dispatcher();
         if (d == null) {

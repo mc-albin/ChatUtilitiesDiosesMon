@@ -29,7 +29,7 @@ import java.util.List;
  * your PCs ("new PC" alerts, lock to known PCs) and, for admins, moderation.
  */
 public class FriendsSection extends Section {
-    private static final int SIDE = 150;
+    private int SIDE = 150;
     private static final int ROW = 26;
     private static final int BTN_H = 12;
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
@@ -142,7 +142,13 @@ public class FriendsSection extends Section {
     }
 
     @Override
+    public int minBodyH() {
+        return 150;
+    }
+
+    @Override
     protected void build() {
+        SIDE = Math.max(110, Math.min(150, w * 2 / 5));
         builtMode = mode();
         addField = null;
         urlField = null;
@@ -335,7 +341,14 @@ public class FriendsSection extends Section {
         });
         // Whether your friends see the raid you lead.
         boolean share = chatutilities.core.config.ModConfig.get().shareRaid;
-        mini(c, copyX + 46, y + 1, 96, share ? "Mi raid: visible" : "Mi raid: oculta", share ? Theme.SUCCESS : Theme.FAINT,
+        String raidLabel = share ? "Mi raid: visible" : "Mi raid: oculta";
+        int raidW = Math.min(96, Math.max(tr.getWidth(raidLabel) + 10, x + w - copyX - 46));
+        if (x + w - copyX - 46 < tr.getWidth(raidLabel) + 10) {
+            raidLabel = share ? "Raid: visible" : "Raid: oculta";
+            raidW = tr.getWidth(raidLabel) + 10;
+        }
+        int raidEnd = copyX + 46 + raidW;
+        mini(c, copyX + 46, y + 1, raidW, raidLabel, share ? Theme.SUCCESS : Theme.FAINT,
                 mouseX, mouseY, () -> {
                     chatutilities.core.config.ModConfig cfg = chatutilities.core.config.ModConfig.get();
                     cfg.shareRaid = !cfg.shareRaid;
@@ -345,7 +358,10 @@ public class FriendsSection extends Section {
                             : "Tus amigos ya no ven tu raid.", Theme.MUTED);
                 });
         String badge = s.premium() ? "Premium" : "No premium";
-        c.drawText(tr, badge, x + w - tr.getWidth(badge), y + 3, s.premium() ? Theme.SUCCESS : Theme.DANGER, false);
+        // Only when it fits beside the raid button.
+        if (x + w - tr.getWidth(badge) >= raidEnd + 6) {
+            c.drawText(tr, badge, x + w - tr.getWidth(badge), y + 3, s.premium() ? Theme.SUCCESS : Theme.DANGER, false);
+        }
 
         int top = y + 18;
         // "New PC" alerts.

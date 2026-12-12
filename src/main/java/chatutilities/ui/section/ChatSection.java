@@ -14,6 +14,7 @@ import chatutilities.ui.widget.BubbleListView;
 import chatutilities.ui.widget.MessageListView;
 import chatutilities.ui.widget.PlayerPicker;
 import chatutilities.ui.widget.UiButton;
+import chatutilities.core.config.ModConfig;
 import chatutilities.ui.widget.UiField;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.PlayerSkinDrawer;
@@ -43,16 +44,20 @@ public class ChatSection extends Section {
     public static final int ALLY_COLOR = 0xFF7DD3FC;
     static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
-    private static final int PEERS = 144;
+    /** Width of the conversation list: narrower in a small panel. */
+    private int PEERS = 144;
     /** TP button of a Privados row: left edge from the list's left side, and width. */
-    private static final int TP_X = PEERS - 36;
+    private int tpX() {
+        return PEERS - 36;
+    }
     private static final int TP_W = 20;
     private static final int ROW = 14;
     private static final int INPUT_H = 20;
     private static final String NO_RESULTS = "Sin resultados de búsqueda";
 
     private enum View {
-        GENERAL("General"), PRIVATE("Privados"), CLAN("Clan"), ALLY("Alianza"), TRADE("Comercio"), RAIDS("Raids");
+        GENERAL("General"), PRIVATE("Privados"), CLAN("Clan"), ALLY("Alianza"), TRADE("Comercio"), RAIDS("Raids"),
+        SERVER("Servidor"), GROUPS("Grupos");
 
         final String label;
 
@@ -75,6 +80,9 @@ public class ChatSection extends Section {
     /** Spaces left after a name for the 9 px icon. */
     public static final String MOD_GAP = "   ";
     private final MessageListView tradeList = new MessageListView(ChatSection::formatPlayer, "");
+    private final MessageListView serverList = new MessageListView(ChatSection::formatPlayer,
+            "Aquí salen los tesoros, las compras en la tienda, los legendarios y las sanciones.");
+    private final GroupsPane groups = new GroupsPane(this);
     private final BubbleListView bubbles = new BubbleListView();
     private final RaidsPane raids = new RaidsPane(this);
     private final Map<View, Filtered> filtered = new EnumMap<>(View.class);
@@ -278,30 +286,64 @@ public class ChatSection extends Section {
         return view == View.PRIVATE && !target.isEmpty() ? "Privados · " + target : view.label;
     }
 
+    /** Tabs in the player's order (dragged with the right mouse button); missing ones keep the default order. */
+    private static List<View> order() {
+        List<String> saved = chatutilities.core.config.ModConfig.get().chatTabOrder;
+        List<View> out = new java.util.ArrayList<>(Arrays.asList(View.values()));
+        out.sort(java.util.Comparator.comparingInt(v -> {
+            int i = saved.indexOf(v.name());
+            return i >= 0 ? i : 1000 + v.ordinal();
+        }));
+        return out;
+    }
+
     @Override
     public List<String> tabs() {
-        return Arrays.stream(View.values()).map(v -> v.label).toList();
+        return order().stream().map(v -> v.label).toList();
     }
 
     @Override
     public int selectedTab() {
-        return view.ordinal();
+        return order().indexOf(view);
     }
 
     @Override
     public void selectTab(int index) {
-        show(View.values()[index]);
+        List<View> o = order();
+        if (index >= 0 && index < o.size()) {
+            show(o.get(index));
+        }
+    }
+
+    @Override
+    public boolean tabsMovable() {
+        return true;
+    }
+
+    @Override
+    public boolean moveTab(int from, int to) {
+        List<View> o = new java.util.ArrayList<>(order());
+        if (from < 0 || to < 0 || from >= o.size() || to >= o.size() || from == to) {
+            return false;
+        }
+        View v = o.remove(from);
+        o.add(to, v);
+        var cfg = chatutilities.core.config.ModConfig.get();
+        cfg.chatTabOrder = new java.util.ArrayList<>(o.stream().map(Enum::name).toList());
+        chatutilities.core.config.ModConfig.save();
+        return true;
     }
 
     @Override
     public int tabBadge(int index) {
-        return unread(View.values()[index]);
+        List<View> o = order();
+        return index >= 0 && index < o.size() ? unread(o.get(index)) : 0;
     }
 
     @Override
     public int badge() {
         return ChatUtilitiesCore.LOG.unreadPrivate() + ChatUtilitiesCore.LOG.unreadClan() + ChatUtilitiesCore.LOG.unreadAlly()
-                + unread(View.RAIDS);
+                + unread(View.RAIDS) + unread(View.GROUPS);
     }
 
     private int unread(View v) {
@@ -310,6 +352,7 @@ public class ChatSection extends Section {
             case ALLY -> ChatUtilitiesCore.LOG.unreadAlly();
             case PRIVATE -> ChatUtilitiesCore.LOG.unreadPrivate();
             case RAIDS -> RaidParty.invite() != null ? 1 : 0;
+            case GROUPS -> chatutilities.core.friends.Groups.unread();
             default -> 0;
         };
     }
@@ -318,10 +361,19 @@ public class ChatSection extends Section {
 
     @Override
     protected void build() {
+        PEERS = Math.max(96, Math.min(144, w / 3));
+        input = null;
+        if (view == View.GROUPS) {
+            groups.build(tr, x, y, w, h);
+            return;
+        }
         if (view != View.RAIDS) {
             // Word search in the header, on the right; the text is kept between tabs.
-            int sw = 140;
+            // Never over the header title: narrower, or hidden when there is no room.
+            int titleEnd = x + 18 + tr.getWidth(header()) + 10 + (query.isEmpty() ? 0 : 18);
+            int sw = Math.min(140, headerRight - titleEnd);
             int sx = headerRight - sw;
+            if (sw >= 60) {
             UiField search = add(new UiField(tr, sx, headerY, sw, 16, "Buscar palabras…"));
             search.setText(query);
             search.setChangedListener(s -> {
@@ -335,6 +387,9 @@ public class ChatSection extends Section {
                     screen.relayout();
                 }).tooltip("Borrar búsqueda"));
             }
+            } else {
+                query = "";
+            }
         }
         int ix = x;
         int iw = w;
@@ -344,12 +399,27 @@ public class ChatSection extends Section {
             UiField name = add(new UiField(tr, x, y, PEERS, 16, "Nuevo chat…"));
             name.setText(pickerDraft);
             picker = new PlayerPicker(name, s -> pickerDraft = s, this::choose);
+            boolean only = ModConfig.get().pmBlock;
+            add(new UiButton(x, y + h - 16, PEERS, 16, only ? "Solo amigos: Sí" : "Solo amigos: No",
+                    only ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
+                ModConfig cfg = ModConfig.get();
+                cfg.pmBlock = !cfg.pmBlock;
+                ModConfig.save();
+                status(cfg.pmBlock ? "Solo te llegan privados de tus amigos y de quienes permitas."
+                        : "Te llegan privados de todos.", cfg.pmBlock ? Theme.SUCCESS : Theme.MUTED);
+                screen.relayout();
+            })).tooltip("Sí: solo te llegan privados de tus amigos y de los jugadores que permitas"
+                    + " en el menú de su nombre. Los demás se ocultan solo en tu PC.");
             ix = x + PEERS + 8;
             iw = w - PEERS - 8;
             bubbles.setBounds(ix, y, iw, h - INPUT_H - 6 - bar);
         } else if (view == View.RAIDS) {
             raids.build(tr, x, y, w, y + h - INPUT_H - 6, y + h);
             iw = w - RaidsPane.SIDE - 6;
+        } else if (view == View.SERVER) {
+            // Announcements only: no message box.
+            list().setBounds(x, y, w, h);
+            return;
         } else {
             list().setBounds(x, y, w, h - INPUT_H - 6 - bar);
         }
@@ -361,6 +431,7 @@ public class ChatSection extends Section {
             case CLAN -> "Mensaje para el clan…";
             case ALLY -> "Mensaje para la alianza…";
             case PRIVATE -> target.isEmpty() ? "Elige una conversación…" : "Mensaje para " + target + "…";
+            default -> "";
         };
         // Share a Pokémon card: Privados (with a conversation open), Clan and Alianza.
         boolean poke = view == View.CLAN || view == View.ALLY || view == View.PRIVATE && !target.isEmpty();
@@ -442,6 +513,7 @@ public class ChatSection extends Section {
             case CLAN -> clanList;
             case ALLY -> allyList;
             case TRADE -> tradeList;
+            case SERVER -> serverList;
             default -> generalList;
         };
     }
@@ -463,7 +535,8 @@ public class ChatSection extends Section {
 
     /** Conversation rows that fit in the Privados list. */
     private int peerRows() {
-        return Math.max(1, (h - 20) / ROW);
+        // The bottom of the list holds the "solo amigos" switch.
+        return Math.max(1, (h - 20 - 20) / ROW);
     }
 
     /** One row of the Privados list: a title, an online friend, or a conversation. */
@@ -576,6 +649,9 @@ public class ChatSection extends Section {
                 ServerCommands.send(ServerCommands.privateCommand() + " " + target + " " + text);
                 bubbles.toBottom();
             }
+            default -> {
+                return;
+            }
         }
         remember(text);
         input.setText("");
@@ -596,6 +672,7 @@ public class ChatSection extends Section {
         }
         switch (view) {
             case RAIDS -> raids.tick();
+            case GROUPS -> groups.tick();
             case ALLY -> ChatUtilitiesCore.LOG.readAlly();
             case CLAN -> ChatUtilitiesCore.LOG.readClan();
             case PRIVATE -> {
@@ -639,8 +716,11 @@ public class ChatSection extends Section {
                     e -> e.type() == MessageType.PLAYER && RaidChat.isTrade(e.body()), mouseX, mouseY);
             case RAIDS -> raids.render(c, mouseX, mouseY);
             case PRIVATE -> renderPrivate(c, mouseX, mouseY, rev);
+            case SERVER -> showFiltered(c, serverList, rev, ChatLog.Channel.GENERAL,
+                    chatutilities.core.chat.ServerFeed::shown, mouseX, mouseY);
+            case GROUPS -> groups.render(c, mouseX, mouseY);
         }
-        if (replying() && view != View.RAIDS) {
+        if (replying() && view != View.RAIDS && view != View.GROUPS && view != View.SERVER) {
             drawReplyBar(c, mouseX, mouseY);
         }
     }
@@ -722,7 +802,7 @@ public class ChatSection extends Section {
         for (int pi = peerScroll; pi < peers.size(); pi++) {
             PeerRow row = peers.get(pi);
             String p = row.name();
-            if (ry + ROW > y + h) {
+            if (ry + ROW > y + h - 20) {
                 break;
             }
             if (row.kind() == PeerRow.TITLE) {
@@ -743,7 +823,7 @@ public class ChatSection extends Section {
             int unread = ChatUtilitiesCore.LOG.unreadPrivate(p);
             PlayerSkinDrawer.draw(c, PlayerHeads.get(p), x + 4, ry + 3, 8);
             int nameColor = sel ? Theme.ACCENT : friend || unread > 0 ? Theme.TEXT : Theme.DIM;
-            String shown = tr.trimToWidth(p, TP_X - 36 - (friend ? 8 : 0));
+            String shown = tr.trimToWidth(p, tpX() - 36 - (friend ? 8 : 0));
             c.drawText(tr, shown, x + 16, ry + 3, nameColor, false);
             int mark = x + 18 + tr.getWidth(shown);
             if (friend) {
@@ -752,9 +832,9 @@ public class ChatSection extends Section {
             }
             drawModMark(c, mark, ry + 2, chatutilities.core.friends.ModPresence.of(p));
             if (unread > 0) {
-                Theme.badge(c, tr, x + TP_X - 4, ry + 2, unread, MessageType.PRIVATE_IN.color);
+                Theme.badge(c, tr, x + tpX() - 4, ry + 2, unread, MessageType.PRIVATE_IN.color);
             }
-            int tpRight = TP_X;
+            int tpRight = tpX();
             boolean onTp = hover && mouseX >= x + tpRight && mouseX < x + tpRight + TP_W;
             // Red while your TP request to this player is waiting: a click cancels it.
             int tpColor = chatutilities.ui.PlayerActions.openTp(p) != null ? Theme.btn("cancel") : Theme.btn("tpa");
@@ -811,7 +891,9 @@ public class ChatSection extends Section {
         if (nameMenu.isOpen()) {
             return;
         }
-        if (view == View.RAIDS) {
+        if (view == View.GROUPS) {
+            groups.renderOverlay(c, mouseX, mouseY);
+        } else if (view == View.RAIDS) {
             raids.picker().renderOverlay(c, tr, mouseX, mouseY);
         } else if (picker != null) {
             picker.renderOverlay(c, tr, mouseX, mouseY);
@@ -822,6 +904,9 @@ public class ChatSection extends Section {
 
     @Override
     public boolean overlayClicked(double mx, double my, int button) {
+        if (view == View.GROUPS) {
+            return groups.overlayClicked(mx, my, button);
+        }
         if (view == View.RAIDS) {
             return raids.picker().mouseClicked(mx, my);
         }
@@ -832,6 +917,9 @@ public class ChatSection extends Section {
     public boolean mouseClicked(double mx, double my, int button) {
         if (view == View.RAIDS) {
             return raids.mouseClicked(mx, my, button);
+        }
+        if (view == View.GROUPS) {
+            return groups.mouseClicked(mx, my, button);
         }
         if (view == View.PRIVATE ? bubbles.clickJump(mx, my) : list().clickJump(mx, my)) {
             return true;
@@ -893,7 +981,7 @@ public class ChatSection extends Section {
         }
         boolean friend = peers.get(index).kind() == PeerRow.FRIEND;
         String name = peers.get(index).name();
-        int tpRight = TP_X;
+        int tpRight = tpX();
         if (button == 1) {
             openNameMenu(name, mx, my);
         } else if (!friend && mx >= x + PEERS - 14) {
@@ -911,6 +999,9 @@ public class ChatSection extends Section {
         if (view == View.RAIDS) {
             return raids.mouseScrolled(mx, my, amount);
         }
+        if (view == View.GROUPS) {
+            return groups.mouseScrolled(mx, my, amount);
+        }
         if (view == View.PRIVATE) {
             if (mx >= x && mx < x + PEERS + 4 && my >= y + 20 && my < y + h) {
                 int max = Math.max(0, peerItems().size() - peerRows());
@@ -924,6 +1015,9 @@ public class ChatSection extends Section {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (view == View.GROUPS) {
+            return groups.keyPressed(key);
+        }
         if (picker != null && picker.keyPressed(key)) {
             return true;
         }
@@ -936,6 +1030,9 @@ public class ChatSection extends Section {
                 raids.invite(raids.picker().value());
                 return true;
             }
+        }
+        if (input == null) {
+            return false;
         }
         if (enter && input.isFocused()) {
             send();

@@ -33,6 +33,8 @@ public class ProfileScreen extends Screen {
     private static final int PAGE = W / 2;
     private static final int SLOT_W = 84;
     private static final int SLOT_H = 48;
+    /** Height of the favourite's box; the scan numbers go under it. */
+    private static final int FAV_H = 82;
     private static final int GOLD = 0xFFFFD54F;
     private static final int PAPER = 0xFF1B1712;
 
@@ -147,7 +149,7 @@ public class ProfileScreen extends Screen {
         try {
             RenderablePokemon r = PokeReader.renderable(card);
             if (r != null) {
-                model = new ModelWidget(px + 12, py + 108, PAGE - 24, 104, r, 1.5f, 325f, 18.0, false, true);
+                model = new ModelWidget(px + 12, py + 108, PAGE - 24, FAV_H, r, 1.5f, 325f, 15.0, false, true);
             }
         } catch (RuntimeException | LinkageError ignored) {
             // the sprite is drawn instead
@@ -188,6 +190,11 @@ public class ProfileScreen extends Screen {
                 c.drawText(textRenderer, line, px + 12, my0, Theme.MUTED, false);
                 my0 += 10;
             }
+            // The server's numbers are shown even without a mod profile.
+            List<Text> st = drawScan(c, px + 12, py + 206, PAGE - 24, mouseX, mouseY);
+            if (st != null) {
+                c.drawTooltip(textRenderer, st, mouseX, mouseY);
+            }
             return;
         }
         c.drawText(textRenderer, textRenderer.trimToWidth(p.clan().isEmpty() ? "Sin clan" : "Clan " + p.clan(), PAGE - 64), px + 52, py + 28,
@@ -217,7 +224,7 @@ public class ProfileScreen extends Screen {
         int ax = px + 12;
         int ay = py + 108;
         int aw = PAGE - 24;
-        int ah = 104;
+        int ah = FAV_H;
         boolean favHover = mouseX >= ax && mouseX < ax + aw && mouseY >= ay && mouseY < ay + ah;
         Theme.round(c, ax, ay, aw, ah, 6, Theme.withAlpha(0, mine && favHover ? 0x60 : 0x40));
         ensureModel(p.fav());
@@ -250,10 +257,12 @@ public class ProfileScreen extends Screen {
             c.drawText(textRenderer, t, ax + (aw - textRenderer.getWidth(t)) / 2, ay + ah / 2 - 4, Theme.DIM, false);
         }
 
+        List<Text> statTip = drawScan(c, ax, py + 206, aw, mouseX, mouseY);
+
         // Right page: the six best.
         int rx = px + PAGE + 12;
         c.drawText(textRenderer, "Mejores Pokémon", rx, py + 10, Theme.ACCENT, true);
-        List<Text> tip = null;
+        List<Text> tip = statTip;
         for (int i = 0; i < Profiles.TOP; i++) {
             int[] r = slot(i);
             PokeCard card = i < p.top().size() ? p.top().get(i) : null;
@@ -373,6 +382,65 @@ public class ProfileScreen extends Screen {
     }
 
     /** Size tag (Tiny, Huge...) in the corner, in the size mod's colour. */
+    /**
+     * The server's numbers from the last Pokédex scan: six small cells in two rows. Returns the
+     * tooltip of the cell under the mouse, or null.
+     */
+    private List<Text> drawScan(DrawContext c, int x, int y, int w, int mouseX, int mouseY) {
+        // From the last Pokédex scan of the player: yours, or one shared by another mod user
+        // (your own numbers arrive when someone with the mod scans you).
+        chatutilities.core.config.ModConfig.ScanStats s = chatutilities.core.profile.ScanStats.of(name);
+        if (s == null) {
+            return null;
+        }
+        String[][] cells = {
+            {String.valueOf(s.shinies), "Shinies", "Pokémon shiny capturados"},
+            {String.valueOf(s.legendaries), "Legend.", "Legendarios capturados"},
+            {String.valueOf(s.medals), "Medallas", "Medallas de gimnasio"},
+            {compact(s.battlesWon), "Combates", "Combates ganados: " + s.battlesWon},
+            {s.towerStreak < 0 ? "—" : String.valueOf(s.towerStreak), "Torre",
+                    s.towerStreak < 0 ? "Racha en la torre: se conoce cuando alguien te escanea" : "Mejor racha en la torre"},
+            {s.seen > 0 ? s.caught + "/" + s.seen : String.valueOf(s.caught), "Pokédex", "Capturados / vistos"},
+        };
+        int[] colors = {GOLD, 0xFFC084FC, Theme.ACCENT, Theme.TEXT, Theme.TEXT, Theme.TEXT};
+        int cw = w / 3;
+        int ch = 19;
+        List<Text> tip = null;
+        for (int i = 0; i < cells.length; i++) {
+            int cx = x + (i % 3) * cw;
+            int cy = y + (i / 3) * (ch + 2);
+            boolean hover = mouseX >= cx && mouseX < cx + cw - 2 && mouseY >= cy && mouseY < cy + ch;
+            Theme.round(c, cx, cy, cw - 2, ch, 3, Theme.withAlpha(0, hover ? 0x58 : 0x38));
+            String v = textRenderer.trimToWidth(cells[i][0], cw - 6);
+            c.drawText(textRenderer, v, cx + (cw - 2 - textRenderer.getWidth(v)) / 2, cy + 2, colors[i], false);
+            c.getMatrices().push();
+            c.getMatrices().translate(cx + (cw - 2) / 2f, cy + 11.5f, 0);
+            c.getMatrices().scale(0.7f, 0.7f, 1f);
+            String l = cells[i][1];
+            c.drawText(textRenderer, l, -textRenderer.getWidth(l) / 2, 0, Theme.MUTED, false);
+            c.getMatrices().pop();
+            if (hover) {
+                tip = new ArrayList<>();
+                tip.add(Text.literal(cells[i][2]).withColor(colors[i]));
+                if (!mine) {
+                    tip.add(Text.literal("Escaneo del " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date(s.at)))
+                            .withColor(Theme.DIM));
+                }
+            }
+        }
+        return tip;
+    }
+
+    private static String compact(long n) {
+        if (n >= 1_000_000) {
+            return String.format(java.util.Locale.ROOT, "%.1fM", n / 1_000_000.0);
+        }
+        if (n >= 10_000) {
+            return String.format(java.util.Locale.ROOT, "%.1fk", n / 1000.0);
+        }
+        return String.valueOf(n);
+    }
+
     private void drawSize(DrawContext c, PokeCard card, int x, int y) {
         String s = card.sizeName();
         int w = textRenderer.getWidth(s);
@@ -458,7 +526,7 @@ public class ProfileScreen extends Screen {
             }
             return true;
         }
-        if (mine && mx >= px + 12 && mx < px + PAGE - 12 && my >= py + 108 && my < py + 212) {
+        if (mine && mx >= px + 12 && mx < px + PAGE - 12 && my >= py + 108 && my < py + 108 + FAV_H) {
             if (button == 0 && fav != null && onX(px + 12 + PAGE - 24 - 14, py + 108 + 4, mx, my)) {
                 fav = null;
                 dirty = true;

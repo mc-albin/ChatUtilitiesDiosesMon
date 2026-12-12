@@ -45,7 +45,8 @@ public final class Notifier {
 
     public enum Category {
         TP("TP"), PRIVATE("Privados"), CLAN("Clan"), RAID_INVITE("Inv. raid"), RAID_POST("Raids"),
-        RAID_OFFER("Tiene raid"), TRADE("Comercio"), BREED("Crianza"), EGG("Huevo listo"), LEGEND("Legendario");
+        RAID_OFFER("Tiene raid"), TRADE("Comercio"), BREED("Crianza"), EGG("Huevo listo"), LEGEND("Legendario"),
+        NEW_LISTING("Nueva oferta"), PROTECTION("Protecciones"), GROUP("Grupos");
 
         public final String label;
 
@@ -70,6 +71,9 @@ public final class Notifier {
             case BREED -> Tone.parse(cfg.soundBreed, Tone.CHIME);
             case EGG -> Tone.parse(cfg.soundEgg, Tone.LEVEL);
             case LEGEND -> Tone.parse(cfg.soundLegend, Tone.BIG_BELL);
+            case NEW_LISTING -> Tone.parse(cfg.sounds.get(c.name()), Tone.ORB);
+            case PROTECTION -> Tone.parse(cfg.sounds.get(c.name()), Tone.CHIME);
+            case GROUP -> Tone.parse(cfg.sounds.get(c.name()), Tone.PLING);
         };
     }
 
@@ -86,6 +90,7 @@ public final class Notifier {
             case BREED -> cfg.soundBreed = t.name();
             case EGG -> cfg.soundEgg = t.name();
             case LEGEND -> cfg.soundLegend = t.name();
+            default -> cfg.sounds.put(c.name(), t.name());
         }
     }
 
@@ -103,6 +108,7 @@ public final class Notifier {
             case BREED -> cfg.volumeBreed;
             case EGG -> cfg.volumeEgg;
             case LEGEND -> cfg.volumeLegend;
+            default -> Math.max(0, Math.min(100, cfg.volumes.getOrDefault(c.name(), 60)));
         };
     }
 
@@ -120,6 +126,7 @@ public final class Notifier {
             case BREED -> cfg.volumeBreed = value;
             case EGG -> cfg.volumeEgg = value;
             case LEGEND -> cfg.volumeLegend = value;
+            default -> cfg.volumes.put(c.name(), value);
         }
     }
 

@@ -50,8 +50,28 @@ public abstract class Section {
     }
 
     /** Unread count drawn on a folder tab. */
+    /** True when the folder tabs can be reordered by dragging them with the right mouse button. */
+    public boolean tabsMovable() {
+        return false;
+    }
+
+    /** Moves folder tab {@code from} to the place of tab {@code to}; true when the order changed. */
+    public boolean moveTab(int from, int to) {
+        return false;
+    }
+
     public int tabBadge(int index) {
         return 0;
+    }
+
+    /** Smallest body width this section needs; the panel never gets narrower while it is open. */
+    public int minBodyW() {
+        return 300;
+    }
+
+    /** Smallest body height this section needs; the panel never gets shorter while it is open. */
+    public int minBodyH() {
+        return 130;
     }
 
     /** Small pill after the header title, such as "BETA"; empty for none. */
@@ -71,6 +91,23 @@ public abstract class Section {
     public final void setHeader(int top, int right) {
         this.headerY = top;
         this.headerRight = right;
+    }
+
+    /** Text that wraps to the width it has; returns the height used. */
+    protected int wrap(DrawContext c, String text, int tx, int ty, int tw, int color) {
+        var lines = tr.wrapLines(net.minecraft.text.Text.literal(text), Math.max(20, tw));
+        for (int i = 0; i < lines.size(); i++) {
+            c.drawText(tr, lines.get(i), tx, ty + i * 10, color, false);
+        }
+        return lines.size() * 10;
+    }
+
+    /** One line cut with "…" when it does not fit. */
+    protected void line(DrawContext c, String text, int tx, int ty, int tw, int color) {
+        if (tr.getWidth(text) > tw) {
+            text = tr.trimToWidth(text, Math.max(0, tw - tr.getWidth("…"))).stripTrailing() + "…";
+        }
+        c.drawText(tr, text, tx, ty, color, false);
     }
 
     /** Called on every (re)layout; create widgets here with {@link #add}. */

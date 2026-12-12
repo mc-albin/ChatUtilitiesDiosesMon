@@ -22,7 +22,21 @@ public abstract class ScaledScreen extends Screen {
 
     private float computeScale() {
         double gs = client.getWindow().getScaleFactor();
-        return (float) Math.min(1.0, TARGET_GUI_SCALE / Math.max(1.0, gs));
+        double base = Math.min(1.0, TARGET_GUI_SCALE / Math.max(1.0, gs));
+        // A small window: drawn smaller still, so the whole screen fits instead of going past the edges.
+        double fitW = client.getWindow().getScaledWidth() / (double) Math.max(1, minWidth());
+        double fitH = client.getWindow().getScaledHeight() / (double) Math.max(1, minHeight());
+        return (float) Math.max(0.5, Math.min(base, Math.min(fitW, fitH)));
+    }
+
+    /** Smallest virtual width the screen needs to fit; below it everything is drawn smaller. */
+    protected int minWidth() {
+        return 1;
+    }
+
+    /** Smallest virtual height the screen needs to fit. */
+    protected int minHeight() {
+        return 1;
     }
 
     @Override

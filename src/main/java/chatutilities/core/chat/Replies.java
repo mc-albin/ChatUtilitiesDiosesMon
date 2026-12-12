@@ -66,12 +66,19 @@ public final class Replies {
         replyTo = e;
     }
 
-    /** Only private messages with text can be answered. */
+    /** Messages with text in Privados, Clan, Alianza and the groups can be answered. */
     public static boolean canReply(ChatEntry e) {
         return e != null && !e.body().isBlank() && switch (e.type()) {
-            case PRIVATE_IN, PRIVATE_OUT -> true;
+            case PRIVATE_IN, PRIVATE_OUT, CLAN -> true;
+            case PLAYER -> e.peer().startsWith("grp:");
             default -> false;
         };
+    }
+
+    /** A quote that came with the message itself (group messages carry it). */
+    public static synchronized void attach(ChatEntry e, String sender, String body) {
+        QUOTES.put(e, new Quote(sender, body));
+        version++;
     }
 
     /** The player sends the message typed while answering: the next own message carries the quote. */

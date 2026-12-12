@@ -72,6 +72,11 @@ public class MainPanelScreen extends ScaledScreen {
         return new ItemStack(item == Items.AIR ? fallback : item);
     }
 
+    /** Icon of a quick command (also used by the quick menu). */
+    public static ItemStack quickIcon(QuickCommand q) {
+        return icon(q);
+    }
+
     private static ItemStack icon(QuickCommand q) {
         return switch (q) {
             case POKEHEAL -> item("cobblemon", "healing_machine", Items.GLISTERING_MELON_SLICE);
@@ -83,7 +88,7 @@ public class MainPanelScreen extends ScaledScreen {
             case HEAL -> new ItemStack(Items.GOLDEN_APPLE);
             case BACK -> new ItemStack(Items.RECOVERY_COMPASS);
             case BAYAS -> item("cobblemon", "oran_berry", Items.SWEET_BERRIES);
-            case HATCH -> new ItemStack(Items.EGG);
+            case HATCH -> Icons.eggReady();
             case GTS -> new ItemStack(Items.EMERALD);
             case PV -> new ItemStack(Items.BUNDLE);
             case ENDERCHEST -> new ItemStack(Items.ENDER_CHEST);
@@ -199,6 +204,17 @@ public class MainPanelScreen extends ScaledScreen {
      * tab while a raid invitation is open, then to the conversation with unread private messages
      * (even after its notice is gone), otherwise the last section.
      */
+    /** Panel opened straight on one section and tab (keys for Homes and clan Homes). */
+    public static MainPanelScreen openSection(String id, int tab) {
+        MainPanelScreen s = new MainPanelScreen(null);
+        sections.stream().filter(x -> x.id().equals(id)).findFirst().ifPresent(x -> s.current = x);
+        s.pendingTab = tab;
+        return s;
+    }
+
+    /** Tab to select once the panel is laid out; -1 for none. */
+    private int pendingTab = -1;
+
     public static MainPanelScreen openFromKey(KeyBinding key) {
         MainPanelScreen s = new MainPanelScreen(key);
         long now = System.currentTimeMillis();
@@ -340,7 +356,7 @@ public class MainPanelScreen extends ScaledScreen {
 
     private UiButton quickButton(QuickCommand q, int x, int y) {
         UiButton b = new UiButton(x, y, QW, QW, "", UiButton.Style.NAV, () -> runQuick(q))
-                .icon(icon(q)).tooltip(q.label);
+                .icon(icon(q)).tooltip(q == QuickCommand.HATCH ? "Abrir todos los huevos\nShift+clic: elegir un hueco" : q.label);
         if (q == QuickCommand.AFK) {
             // Red while AFK, green while active; the tooltip shows the AFK timer.
             b.tint(() -> ChatUtilitiesCore.afk ? Theme.DANGER : Theme.SUCCESS);
@@ -355,13 +371,29 @@ public class MainPanelScreen extends ScaledScreen {
 
     private void runQuick(QuickCommand q) {
         if (q == QuickCommand.HATCH && ServerCommands.takesArgument("hatch")) {
-            // Choose the party slot first.
-            hatchOpen = !hatchOpen;
+            // One click hatches every egg in the party; Shift+click chooses one party slot.
+            if (hasShiftDown()) {
+                hatchOpen = !hatchOpen;
+                return;
+            }
+            hatchOpen = false;
+            hatchAll();
             return;
         }
         hatchOpen = false;
         ChatUtilitiesCore.quickRequested(q.command);
         ServerCommands.send(q.command);
+    }
+
+    /** Hatches every egg in the party and says how many (or that there are none). */
+    public static void hatchAll() {
+        if (chatutilities.core.breeding.Hatch.running()) {
+            ChatUtilitiesCore.notice(ChatUtilitiesCore.QuickKind.HATCH, "Ya se están abriendo los huevos");
+            return;
+        }
+        int n = chatutilities.core.breeding.Hatch.hatchAll();
+        ChatUtilitiesCore.notice(ChatUtilitiesCore.QuickKind.HATCH, n == 0 ? "No llevas huevos en el equipo"
+                : n == 1 ? "Abriendo 1 huevo" : "Abriendo " + n + " huevos");
     }
 
     private UiButton chatToggleButton(int x, int y) {
@@ -380,6 +412,14 @@ public class MainPanelScreen extends ScaledScreen {
         int size = cfg.panelSize;
         int maxW = size == 0 ? 440 : size == 2 ? 620 : 520;
         int maxH = size == 0 ? 250 : size == 2 ? 360 : 300;
+        if (cfg.panelW > 0 && cfg.panelH > 0) {
+            // Size dragged from the panel's corner.
+            maxW = cfg.panelW;
+            maxH = cfg.panelH;
+        }
+        // Never smaller than what the open section needs (the window still limits it).
+        maxW = Math.max(maxW, current.minBodyW() + 16);
+        maxH = Math.max(maxH, current.minBodyH() + TAB_H + HEADER + 12 + STRIP);
         sectionButtons.clear();
         quickButtons.clear();
         quickShown.clear();
@@ -427,14 +467,27 @@ public class MainPanelScreen extends ScaledScreen {
         var us = chatutilities.core.update.Updater.state();
         if (us == chatutilities.core.update.Updater.State.AVAILABLE || us == chatutilities.core.update.Updater.State.DOWNLOADING
                 || us == chatutilities.core.update.Updater.State.READY || us == chatutilities.core.update.Updater.State.ERROR) {
-            int uw = 76;
+            int uw = 18;
             int ux = bx - 6 - 140 - 22 - uw;
-            updateButton = addDrawableChild(new UiButton(ux, bodyY + 3, uw, 16, "", UiButton.Style.ACCENT,
-                    chatutilities.core.update.Updater::downloadAsync));
+            updateButton = addDrawableChild(new UiButton(ux, bodyY + 3, uw, 16, "", UiButton.Style.ACCENT, () -> {
+                var st = chatutilities.core.update.Updater.state();
+                if (st == chatutilities.core.update.Updater.State.READY) {
+                    updateCard = !updateCard;
+                } else {
+                    chatutilities.core.update.Updater.downloadAsync();
+                }
+            }));
             refreshUpdate();
         }
         current.setHeader(bodyY + 3, bx - 6);
         current.init(this, px + 8, bodyY + HEADER + 6, pw - 16, ph - TAB_H - HEADER - 12 - (horizontal ? STRIP : 0));
+        if (pendingTab >= 0) {
+            int t = pendingTab;
+            pendingTab = -1;
+            if (current.selectedTab() != t && t < current.tabs().size()) {
+                current.selectTab(t);
+            }
+        }
     }
 
     /** Moves the panel by the player's offset, kept inside the screen; the offset is stored clamped. */
@@ -527,7 +580,7 @@ public class MainPanelScreen extends ScaledScreen {
             Section s = shown.get(k);
             int[] p = slot(d, k);
             sectionButtons.add(addDrawableChild(new UiButton(p[0], p[1], BAR_W, BAR_W, "", UiButton.Style.NAV,
-                    () -> select(s)).icon(s.icon()).tooltip(s.title()).selected(s == current)));
+                    () -> select(s)).icon(s.icon()).tooltip(s.title() + "\nClic derecho y arrastra para moverla").selected(s == current)));
         }
         secDock = d;
     }
@@ -624,9 +677,7 @@ public class MainPanelScreen extends ScaledScreen {
             int w = i == n - 1 ? px + 6 + inner - sx : names ? need[i] + spare : iconW;
             UiButton b = new UiButton(sx, sy, w, STRIP - 6, names ? s.tabLabel() : "", UiButton.Style.NAV,
                     () -> select(s)).icon(s.icon()).selected(s == current);
-            if (!names) {
-                b.tooltip(s.title());
-            }
+            b.tooltip(names ? "Clic derecho y arrastra para moverla" : s.title() + "\nClic derecho y arrastra para moverla");
             sectionButtons.add(addDrawableChild(b));
             sx += w + step;
         }
@@ -651,31 +702,31 @@ public class MainPanelScreen extends ScaledScreen {
         if (updateButton == null) {
             return;
         }
-        String v = chatutilities.core.update.Updater.latestVersion();
+        // Only an arrow; what it brings shows in the card under it (see drawUpdateCard).
         switch (chatutilities.core.update.Updater.state()) {
             case AVAILABLE -> {
-                updateButton.setLabel("⬇ v" + v);
+                updateButton.setLabel("⬇");
                 updateButton.setStyle(UiButton.Style.ACCENT);
                 updateButton.active = true;
-                String n = chatutilities.core.update.Updater.notes();
-                updateButton.tooltip("Versión " + v + " disponible (tienes " + chatutilities.core.update.Updater.currentVersion()
-                        + ")" + (n.isEmpty() ? "" : "\n" + n) + "\nSe descarga ahora y se instala al cerrar el juego.");
             }
             case DOWNLOADING -> {
-                updateButton.setLabel("⬇ …");
+                updateButton.setLabel((System.currentTimeMillis() / 300) % 2 == 0 ? "⬇" : "↓");
                 updateButton.active = false;
             }
             case READY -> {
-                updateButton.setLabel("✔ Reinicia");
+                updateButton.setLabel("✔");
                 updateButton.setStyle(UiButton.Style.SUCCESS);
                 updateButton.active = true;
-                updateButton.tooltip("La versión " + v + " se instala al cerrar Minecraft.");
+                // The card opens by itself once when the download ends.
+                if (!updateReadySeen) {
+                    updateReadySeen = true;
+                    updateCard = true;
+                }
             }
             case ERROR -> {
-                updateButton.setLabel("↻ Reintentar");
+                updateButton.setLabel("↻");
                 updateButton.setStyle(UiButton.Style.DANGER);
                 updateButton.active = true;
-                updateButton.tooltip(chatutilities.core.update.Updater.error());
             }
             default -> updateButton.visible = false;
         }
@@ -705,6 +756,53 @@ public class MainPanelScreen extends ScaledScreen {
     private static final int DRAG_QUICK_DOCK = 3;
     private static final int DRAG_QUICK_ITEM = 4;
     private static final int DRAG_SEC_ITEM = 5;
+    private static final int DRAG_TAB = 6;
+    private static final int DRAG_RESIZE = 7;
+    /** Corner handle that resizes the panel. */
+    private static final int GRAB = 10;
+
+    private int[] resizeRect() {
+        return new int[]{px + pw - GRAB, py + ph - GRAB, GRAB, GRAB};
+    }
+
+    /** Folder tab under the mouse (its index), or -1. */
+    private int tabAt(double mx, double my) {
+        if (my < py || my >= bodyY) {
+            return -1;
+        }
+        for (int[] r : tabRects) {
+            if (mx >= r[0] && mx < r[0] + r[1]) {
+                return r[2];
+            }
+        }
+        return -1;
+    }
+
+    /** Nearest folder tab along the row (for dropping a dragged tab). */
+    private int nearestTab(double mx) {
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int[] r : tabRects) {
+            double d = Math.abs(mx - (r[0] + r[1] / 2.0));
+            if (d < bestD) {
+                bestD = d;
+                best = r[2];
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Panel size while the corner is dragged: from 280 x 170 up to the whole screen. Past the screen's
+     * edge the panel is moved back in when it is laid out again.
+     */
+    private int[] resized() {
+        int nw = (int) Math.round(pw + dragX - dragSX);
+        int nh = (int) Math.round(ph + dragY - dragSY);
+        nw = Math.max(current.minBodyW() + 16, Math.min(width - 8, nw));
+        nh = Math.max(current.minBodyH() + TAB_H + HEADER + 12 + STRIP, Math.min(height - 8, nh));
+        return new int[]{nw, nh};
+    }
 
     private int dragMode;
     private boolean dragGrip;
@@ -743,8 +841,18 @@ public class MainPanelScreen extends ScaledScreen {
                 return true;
             }
         }
+        if (button == 0 && inside(resizeRect(), mx, my)) {
+            mode = DRAG_RESIZE;
+        }
+        if (mode == 0 && button == 1 && current.tabsMovable()) {
+            int t = tabAt(mx, my);
+            if (t >= 0) {
+                mode = DRAG_TAB;
+                from = t;
+            }
+        }
         for (Dock d : new Dock[]{secDock, quickDock}) {
-            if (d != null && inside(d.grip, mx, my)) {
+            if (mode == 0 && d != null && inside(d.grip, mx, my)) {
                 mode = d.kind == 0 ? DRAG_SEC_DOCK : DRAG_QUICK_DOCK;
                 grip = true;
             }
@@ -861,6 +969,22 @@ public class MainPanelScreen extends ScaledScreen {
                         cfg.quickDY += dy;
                     }
                     changed = true;
+                }
+            }
+            case DRAG_RESIZE -> {
+                if (dragMoved) {
+                    int[] sz = resized();
+                    cfg.panelW = sz[0];
+                    cfg.panelH = sz[1];
+                    changed = true;
+                }
+            }
+            case DRAG_TAB -> {
+                int to = nearestTab(mx);
+                if (dragMoved && to >= 0) {
+                    changed = current.moveTab(dragFrom, to);
+                } else if (!dragMoved && dragFrom >= 0) {
+                    current.selectTab(dragFrom);
                 }
             }
             case DRAG_QUICK_ITEM -> changed = dragMoved && reorderQuick(dragFrom, nearest(quickButtons, mx, my));
@@ -1050,6 +1174,24 @@ public class MainPanelScreen extends ScaledScreen {
         }
         int edge = Theme.withAlpha(Theme.ACCENT, 0xD0);
         switch (dragMode) {
+            case DRAG_RESIZE -> {
+                int[] sz = resized();
+                Theme.outline(c, px, py, sz[0], sz[1], Theme.R_PANEL, edge);
+                String t = sz[0] + " × " + sz[1];
+                c.drawText(textRenderer, t, px + sz[0] - textRenderer.getWidth(t) - 6, py + sz[1] - 12, Theme.ACCENT, true);
+            }
+            case DRAG_TAB -> {
+                int to = nearestTab(dragX);
+                for (int[] r : tabRects) {
+                    if (r[2] == to) {
+                        Theme.outline(c, r[0] - 1, py - 1, r[1] + 2, TAB_H + 1, Theme.R_SMALL, edge);
+                    }
+                }
+                String label = dragFrom >= 0 && dragFrom < current.tabs().size() ? current.tabs().get(dragFrom) : "";
+                int lw = textRenderer.getWidth(label) + 12;
+                Theme.box(c, (int) dragX - lw / 2, (int) dragY - 7, lw, 14, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xE8), edge);
+                c.drawText(textRenderer, label, (int) dragX - lw / 2 + 6, (int) dragY - 4, Theme.TEXT, false);
+            }
             case DRAG_PANEL -> Theme.outline(c, px + dx, py + dy, pw, ph, Theme.R_PANEL, edge);
             case DRAG_SEC_DOCK, DRAG_QUICK_DOCK -> {
                 Dock d = dragMode == DRAG_SEC_DOCK ? secDock : quickDock;
@@ -1192,6 +1334,7 @@ public class MainPanelScreen extends ScaledScreen {
             }
         }
         current.render(c, mouseX, mouseY, delta);
+        drawResizeGrip(c, mouseX, mouseY);
         for (Element e : children()) {
             if (e instanceof Drawable d) {
                 d.render(c, mouseX, mouseY, delta);
@@ -1224,6 +1367,7 @@ public class MainPanelScreen extends ScaledScreen {
         current.nameMenu().render(c, textRenderer, mouseX, mouseY);
         renderHatch(c, mouseX, mouseY);
         renderDrag(c);
+        drawUpdateCard(c, mouseX, mouseY);
         drawHeadTip(c, mouseX, mouseY);
         if (tour != null) {
             tour.render(c, textRenderer, mouseX, mouseY, width, height);
@@ -1235,18 +1379,153 @@ public class MainPanelScreen extends ScaledScreen {
         HudOverlay.renderQuick(c);
     }
 
+    @Override
+    protected int minWidth() {
+        return 340;
+    }
+
+    @Override
+    protected int minHeight() {
+        return 230;
+    }
+
+    /** Three small diagonal dots in the bottom-right corner: drag them to resize the panel. */
+    private void drawResizeGrip(DrawContext c, int mouseX, int mouseY) {
+        int[] r = resizeRect();
+        boolean on = inside(r, mouseX, mouseY) || dragMode == DRAG_RESIZE;
+        int color = on ? Theme.ACCENT : Theme.withAlpha(Theme.FAINT, 0xB0);
+        int bx = r[0] + r[2] - 3;
+        int by = r[1] + r[3] - 3;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j <= i; j++) {
+                c.fill(bx - i * 3 + j * 3 - 1, by - j * 3 - 1, bx - i * 3 + j * 3 + 1, by - j * 3 + 1, color);
+            }
+        }
+        if (on && dragMode == 0) {
+            c.getMatrices().push();
+            c.getMatrices().translate(0, 0, 500);
+            c.drawTooltip(textRenderer, List.of(Text.literal("Arrastra para cambiar el tamaño"),
+                    Text.literal("Doble clic: tamaño normal").withColor(Theme.FAINT)), mouseX, mouseY);
+            c.getMatrices().pop();
+        }
+    }
+
+    private long gripClickAt;
+    private static boolean updateCard;
+    private static boolean updateReadySeen;
+
+    /** The update's points, without Markdown marks, at most six. */
+    private static List<String> updateNotes() {
+        List<String> out = new ArrayList<>();
+        String n = chatutilities.core.update.Updater.notes();
+        if (n == null) {
+            return out;
+        }
+        for (String l : n.split("\\r?\\n")) {
+            String t = l.trim().replaceFirst("^[#*\\-•\\s]+", "").replace("**", "").trim();
+            if (!t.isEmpty()) {
+                out.add(t);
+            }
+            if (out.size() >= 6) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    /** Card under the update arrow: version, what to do and the notes. Shown on hover or when opened. */
+    private void drawUpdateCard(DrawContext c, int mouseX, int mouseY) {
+        if (updateButton == null || !updateButton.visible) {
+            return;
+        }
+        boolean hover = updateButton.isMouseOver(mouseX, mouseY);
+        var st = chatutilities.core.update.Updater.state();
+        if (st == chatutilities.core.update.Updater.State.AVAILABLE && (System.currentTimeMillis() / 600) % 2 == 0) {
+            // Blinking dot: something new.
+            Theme.round(c, updateButton.getX() + updateButton.getWidth() - 5, updateButton.getY() + 1, 4, 4, 2, 0xFFFFD54F);
+        }
+        if (!hover && !updateCard) {
+            return;
+        }
+        boolean ready = st == chatutilities.core.update.Updater.State.READY;
+        boolean err = st == chatutilities.core.update.Updater.State.ERROR;
+        int accent = ready ? Theme.SUCCESS : err ? Theme.DANGER : 0xFFFFD54F;
+        int w = Math.min(190, width - 8);
+        List<String> notes = updateNotes();
+        List<List<net.minecraft.text.OrderedText>> wrapped = new ArrayList<>();
+        int h = 34;
+        for (String l : notes) {
+            var lines = textRenderer.wrapLines(Text.literal(l), w - 22);
+            wrapped.add(lines);
+            h += lines.size() * 10 + 2;
+        }
+        if (!notes.isEmpty()) {
+            h += 12;
+        }
+        int x = Math.max(4, Math.min(width - w - 4, updateButton.getX() + updateButton.getWidth() - w));
+        int y = updateButton.getY() + updateButton.getHeight() + 3;
+        if (y + h > height - 4) {
+            y = Math.max(4, height - h - 4);
+        }
+        var m = c.getMatrices();
+        m.push();
+        m.translate(0, 0, 450);
+        Theme.box(c, x, y, w, h, Theme.R_CARD, Theme.withAlpha(Theme.BASE, 0xF4), Theme.withAlpha(accent, 0xB0));
+        c.fill(x + 3, y + 1, x + w - 3, y + 3, accent);
+        String v = "v" + chatutilities.core.update.Updater.latestVersion();
+        String title = switch (st) {
+            case READY -> v + " descargada";
+            case DOWNLOADING -> "Descargando " + v;
+            case ERROR -> "No se pudo descargar";
+            default -> "Nueva versión " + v;
+        };
+        c.drawText(textRenderer, textRenderer.trimToWidth(title, w - 16), x + 8, y + 8, Theme.BRIGHT, false);
+        String sub = switch (st) {
+            case READY -> "Se instala al cerrar el juego.";
+            case DOWNLOADING -> "Un momento…";
+            case ERROR -> "Pulsa la flecha para intentarlo otra vez.";
+            default -> "Pulsa la flecha para descargarla. Tienes la " + chatutilities.core.update.Updater.currentVersion() + ".";
+        };
+        c.drawText(textRenderer, textRenderer.trimToWidth(sub, w - 16), x + 8, y + 20, ready ? Theme.SUCCESS : Theme.MUTED, false);
+        int ty = y + 33;
+        if (!notes.isEmpty()) {
+            c.fill(x + 6, ty - 2, x + w - 6, ty - 1, Theme.BORDER);
+            c.drawText(textRenderer, "Novedades", x + 8, ty + 2, Theme.DIM, false);
+            ty += 13;
+            for (var lines : wrapped) {
+                Theme.round(c, x + 9, ty + 3, 3, 3, 1, accent);
+                for (var line : lines) {
+                    c.drawText(textRenderer, line, x + 16, ty, Theme.TEXT, false);
+                    ty += 10;
+                }
+                ty += 2;
+            }
+        }
+        m.pop();
+    }
+
     /** Folder tabs of the current section, joined to the body when selected. */
     private void renderTabs(DrawContext c, int mouseX, int mouseY, int body) {
         tabRects.clear();
         List<String> tabs = current.tabs();
         int tx = px + 4;
+        // When the tabs do not fit the panel, every label is cut to an equal share of the room.
+        int natural = 0;
+        for (int i = 0; i < tabs.size(); i++) {
+            int b = current.tabBadge(i);
+            natural += textRenderer.getWidth(tabs.get(i)) + 18 + 2
+                    + (b > 0 ? Math.max(11, textRenderer.getWidth(b > 99 ? "99+" : Integer.toString(b)) + 6) + 4 : 0);
+        }
+        int roomW = pw - 8;
+        int labelMax = natural <= roomW || tabs.isEmpty() ? Integer.MAX_VALUE : Math.max(14, roomW / tabs.size() - 20);
+        int pad = natural <= roomW ? 18 : 10;
         for (int i = 0; i < tabs.size(); i++) {
             String label = tabs.get(i);
             int badge = current.tabBadge(i);
             String count = badge > 99 ? "99+" : Integer.toString(badge);
             int pillW = badge > 0 ? Math.max(11, textRenderer.getWidth(count) + 6) : 0;
-            String text = label;
-            int tw = textRenderer.getWidth(text) + 18 + (badge > 0 ? pillW + 4 : 0);
+            String text = textRenderer.getWidth(label) > labelMax ? textRenderer.trimToWidth(label, labelMax - 4) + "…" : label;
+            int tw = textRenderer.getWidth(text) + pad + (badge > 0 ? pillW + 4 : 0);
             boolean sel = i == current.selectedTab();
             boolean hover = mouseX >= tx && mouseX < tx + tw && mouseY >= py && mouseY < bodyY;
             int fill = sel ? body : Theme.withAlpha(Theme.BASE, hover ? 0xC8 : 0x96);
@@ -1257,10 +1536,10 @@ public class MainPanelScreen extends ScaledScreen {
             if (sel) {
                 c.fill(tx + 3, py, tx + tw - 3, py + 1, Theme.ACCENT);
             }
-            c.drawText(textRenderer, text, tx + 9, py + 6, sel ? Theme.TEXT : hover ? Theme.MUTED : Theme.DIM, false);
+            c.drawText(textRenderer, text, tx + pad / 2, py + 6, sel ? Theme.TEXT : hover ? Theme.MUTED : Theme.DIM, false);
             if (badge > 0) {
                 // Pill after the label with the unread count.
-                int bx = tx + 9 + textRenderer.getWidth(text) + 4;
+                int bx = tx + pad / 2 + textRenderer.getWidth(text) + 4;
                 Theme.round(c, bx, py + 4, pillW, 11, 5, Theme.ACCENT);
                 c.drawText(textRenderer, count, bx + (pillW - textRenderer.getWidth(count)) / 2 + 1, py + 6,
                         Theme.ON_ACCENT, false);
@@ -1395,6 +1674,9 @@ public class MainPanelScreen extends ScaledScreen {
             tour.click(mx, my, button);
             return true;
         }
+        if (updateCard && (updateButton == null || !updateButton.isMouseOver(mx, my))) {
+            updateCard = false;
+        }
         if (current.nameMenu().mouseClicked(mx, my, button, current.menuHost())) {
             return true;
         }
@@ -1415,6 +1697,19 @@ public class MainPanelScreen extends ScaledScreen {
         if (quickDock != null && button == 0 && inside(quickDock.next, mx, my)) {
             scrollQuick(3);
             return true;
+        }
+        if (button == 0 && inside(resizeRect(), mx, my)) {
+            long now = System.currentTimeMillis();
+            if (now - gripClickAt < 350L) {
+                gripClickAt = 0;
+                ModConfig cfg = ModConfig.get();
+                cfg.panelW = 0;
+                cfg.panelH = 0;
+                ModConfig.save();
+                clearAndInit();
+                return true;
+            }
+            gripClickAt = now;
         }
         if (beginDrag(mx, my, button)) {
             return true;
@@ -1468,7 +1763,8 @@ public class MainPanelScreen extends ScaledScreen {
             return true;
         }
         boolean typing = getFocused() instanceof TextFieldWidget;
-        if (!typing && openKey != null && openKey.matchesKey(key, scan)) {
+        if (!typing && (openKey != null && openKey.matchesKey(key, scan)
+                || chatutilities.fabric.ChatUtilitiesFabric.panelKeyPressed(key, scan))) {
             close();
             return true;
         }

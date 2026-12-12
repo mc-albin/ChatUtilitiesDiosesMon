@@ -41,7 +41,7 @@ public class TradeSection extends Section {
     private static final int CHIP_H = 14;
     private static final int BTN_H = 13;
     private static final int GOLD = 0xFFFFD54F;
-    private static final int PEERS = 112;
+    private int PEERS = 112;
     private static final String[] STATS = {"PS", "AT", "DE", "SA", "SD", "VE"};
 
     private static int tab;
@@ -153,7 +153,18 @@ public class TradeSection extends Section {
     // ---- widgets ----
 
     @Override
+    public int minBodyW() {
+        return 320;
+    }
+
+    @Override
+    public int minBodyH() {
+        return tab == 1 ? 188 : 150;
+    }
+
+    @Override
     protected void build() {
+        PEERS = Math.max(80, Math.min(112, w / 4));
         if (tab == 0) {
             UiField f = add(new UiField(tr, x, y + 2, w - 96, 16, "Buscar por nombre, vendedor…"));
             f.setMaxLength(32);

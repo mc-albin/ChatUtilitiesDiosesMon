@@ -69,6 +69,16 @@ public class PaySection extends Section {
     }
 
     @Override
+    public int minBodyW() {
+        return 340;
+    }
+
+    @Override
+    public int minBodyH() {
+        return 174;
+    }
+
+    @Override
     protected void build() {
         picker = null;
         pay = null;
@@ -266,10 +276,12 @@ public class PaySection extends Section {
         int lx = histX + 4;
         int lw = histW - 8;
         boolean narrow = lw < 250;
+        // Very narrow: no time and no name, only the arrow, the amount and the mark.
+        boolean tiny = lw < 200;
         int colTime = lx + 2;
-        int colName = colTime + tr.getWidth(narrow ? "00:00" : "00/00 00:00") + 14;
+        int colName = tiny ? colTime + 11 : colTime + tr.getWidth(narrow ? "00:00" : "00/00 00:00") + 14;
         int right = lx + lw - 4;
-        int colMoney = narrow ? right - 14 - tr.getWidth("-1.000.000 $") : lx + lw * 50 / 100;
+        int colMoney = tiny ? colName : narrow ? right - 14 - tr.getWidth("-1.000.000 $") : lx + lw * 50 / 100;
         listTop = y + COLUMN_HEAD + 4;
         List<PayHistory.Payment> all = ChatUtilitiesCore.PAYS.list();
         if (all.isEmpty()) {
@@ -295,9 +307,11 @@ public class PaySection extends Section {
             int ty = ry + 3;
             Instant at = Instant.ofEpochMilli(p.time);
             boolean isToday = at.atZone(ZoneId.systemDefault()).toLocalDate().equals(today);
-            c.drawText(tr, (isToday || narrow ? TIME : DAY).format(at), colTime, ty, Theme.FAINT, false);
+            if (!tiny) {
+                c.drawText(tr, (isToday || narrow ? TIME : DAY).format(at), colTime, ty, Theme.FAINT, false);
+                c.drawText(tr, tr.trimToWidth(p.player, colMoney - colName - 6), colName, ty, Theme.TEXT, false);
+            }
             c.drawText(tr, p.outgoing ? "↑" : "↓", colName - 11, ty, p.outgoing ? Theme.INFO : Theme.SUCCESS, false);
-            c.drawText(tr, tr.trimToWidth(p.player, colMoney - colName - 6), colName, ty, Theme.TEXT, false);
             String money = (p.outgoing ? "-" : "+") + PayCommand.format(Long.toString(p.amount)) + " " + unit(p);
             money = tr.trimToWidth(money, right - colMoney - (narrow ? 12 : tr.getWidth("Sin confirmar") + 4));
             c.drawText(tr, money, colMoney, ty, p.rejected ? Theme.FAINT : p.outgoing ? Theme.DANGER_SOFT : Theme.SUCCESS, false);

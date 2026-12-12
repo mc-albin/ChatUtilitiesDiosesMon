@@ -1,5 +1,7 @@
 {
   "category.chatutilitiesdiosesmon": "ChatUtilities DiosesMon",
   "key.chatutilitiesdiosesmon.panel": "Open utilities panel",
-  "key.chatutilitiesdiosesmon.config": "Open HUD settings"
+  "key.chatutilitiesdiosesmon.config": "Open HUD settings",
+  "key.chatutilitiesdiosesmon.homes": "Open my homes",
+  "key.chatutilitiesdiosesmon.clanhomes": "Open clan homes"
 }

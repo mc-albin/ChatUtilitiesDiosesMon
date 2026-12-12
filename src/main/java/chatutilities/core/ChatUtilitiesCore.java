@@ -44,7 +44,7 @@ public final class ChatUtilitiesCore {
     public static volatile long lastMessageNoticeAt;
 
     /** Short floating confirmation for quick actions (AFK / FEED), from the server's reply. */
-    public enum QuickKind { AFK_ON, AFK_OFF, FEED }
+    public enum QuickKind { AFK_ON, AFK_OFF, FEED, HATCH, INFO }
 
     public record QuickNotice(QuickKind kind, String text, long at) {
     }
@@ -72,6 +72,11 @@ public final class ChatUtilitiesCore {
     public static void init() {
         TELEPORTS.load(historyDir().resolve("tp.json"));
         PAYS.load(historyDir().resolve("pagos.json"));
+    }
+
+    /** Short floating notice from the mod itself (same look as the AFK / FEED replies). */
+    public static void notice(QuickKind kind, String text) {
+        quickNotice = new QuickNotice(kind, text, System.currentTimeMillis());
     }
 
     /** The panel's AFK / FEED button was pressed. */
@@ -131,7 +136,13 @@ public final class ChatUtilitiesCore {
         if (request != null) {
             Notifier.play(Notifier.Category.TP);
         }
+        if (request == null && chatutilities.core.chat.ServerFeed.onLine(clean, message, now, ChatUtilitiesCore::record)) {
+            return;
+        }
         MessageClassifier.Result r = MessageClassifier.classify(clean, self());
+        if (request == null && chatutilities.core.chat.Blocks.hidden(r)) {
+            return;
+        }
         MessageType type = request != null ? MessageType.TELEPORT : r.type();
         record(new ChatEntry(now, type, r.sender(), r.peer(), r.body(), r.tag(), r.rank(),
                 isSelf(r.sender()) && type != MessageType.PRIVATE_IN, message));
@@ -150,6 +161,9 @@ public final class ChatUtilitiesCore {
         if (r.type() == MessageType.SYSTEM) {
             String sender = senderName == null ? "" : senderName;
             r = new MessageClassifier.Result(MessageType.PLAYER, sender, "", clean, "", "");
+        }
+        if (chatutilities.core.chat.Blocks.hidden(r)) {
+            return;
         }
         record(new ChatEntry(System.currentTimeMillis(), r.type(), r.sender(), r.peer(), r.body(),
                 r.tag(), r.rank(), isSelf(r.sender()) && r.type() != MessageType.PRIVATE_IN, message));
@@ -308,6 +322,8 @@ public final class ChatUtilitiesCore {
 
     public static void tick() {
         chatutilities.core.update.Updater.tick();
+        chatutilities.core.breeding.Hatch.tick(MinecraftClient.getInstance());
+        chatutilities.core.profile.ScanStats.tick(MinecraftClient.getInstance());
         if (++saveTicks >= 1200) {
             saveTicks = 0;
             if (LOG.takeDirty() && registries != null) {
@@ -316,6 +332,7 @@ public final class ChatUtilitiesCore {
             saveSmall(false);
         }
         TELEPORTS.expire(System.currentTimeMillis());
+        chatutilities.core.chat.ServerFeed.tick(System.currentTimeMillis(), ChatUtilitiesCore::record);
         RaidParty.tick(System.currentTimeMillis());
         chatutilities.core.friends.FriendsService.tick();
         chatutilities.core.breeding.Breeding.tick(chatutilities.core.friends.FriendsService.loggedIn());

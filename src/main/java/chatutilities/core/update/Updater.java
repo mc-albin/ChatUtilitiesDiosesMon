@@ -234,55 +234,96 @@ public final class Updater {
     }
 
     /**
-     * Launchers such as CurseForge run the game inside a Windows job and kill every process of
-     * that job when the game ends, so a helper started directly by the game dies with it before
-     * copying anything. The helper is therefore created through WMI, which puts it outside the
-     * job; if WMI is not available it is started directly as before.
+     * Starts the helper ({@link Installer}) that copies the download once the game has exited.
+     * It runs with javaw, which has no console, so no window opens. It runs from its own copy of
+     * this jar, because the installed jar is the file being replaced. Launchers such as
+     * CurseForge run the game inside a Windows job and kill every process of that job when the
+     * game ends, so on Windows the helper is created through WMI, which puts it outside the job.
+     * If WMI fails, the helper is started directly. It writes instalar.log next to the download.
      */
     private static boolean copyAfterExit(Path from, Path to) {
         try {
             Path dir = from.getParent();
-            Path script = dir.resolve("instalar.ps1");
             Path log = dir.resolve("instalar.log");
-            String body = "$ErrorActionPreference = 'Stop'\r\n"
-                    + "$from = '" + ps(from) + "'\r\n"
-                    + "$to = '" + ps(to) + "'\r\n"
-                    + "$log = '" + ps(log) + "'\r\n"
-                    + "Wait-Process -Id " + ProcessHandle.current().pid() + " -ErrorAction SilentlyContinue\r\n"
-                    + "$err = ''\r\n"
-                    + "for ($i = 0; $i -lt 60; $i++) {\r\n"
-                    + "  try {\r\n"
-                    + "    Copy-Item -LiteralPath $from -Destination $to -Force\r\n"
-                    + "    Remove-Item -LiteralPath $from -Force -ErrorAction SilentlyContinue\r\n"
-                    + "    \"$(Get-Date -Format s) instalado en $to\" | Out-File -LiteralPath $log -Encoding utf8\r\n"
-                    + "    exit 0\r\n"
-                    + "  } catch { $err = $_.Exception.Message; Start-Sleep -Seconds 1 }\r\n"
-                    + "}\r\n"
-                    + "\"$(Get-Date -Format s) no se pudo instalar: $err\" | Out-File -LiteralPath $log -Encoding utf8\r\n";
-            // UTF-8 with BOM, so Windows PowerShell reads paths with accents correctly.
-            byte[] text = body.getBytes(StandardCharsets.UTF_8);
-            byte[] withBom = new byte[text.length + 3];
-            withBom[0] = (byte) 0xEF;
-            withBom[1] = (byte) 0xBB;
-            withBom[2] = (byte) 0xBF;
-            System.arraycopy(text, 0, withBom, 3, text.length);
-            Files.write(script, withBom);
             Files.deleteIfExists(log);
-            String run = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \""
-                    + script.toAbsolutePath() + "\"";
-            String launcher = "$c = '" + run.replace("'", "''") + "'\n"
-                    + "$r = $null\n"
-                    + "try { $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create"
-                    + " -Arguments @{ CommandLine = $c } } catch { }\n"
-                    + "if (-not $r -or $r.ReturnValue -ne 0) { & '" + ps(script) + "' }\n";
-            String encoded = java.util.Base64.getEncoder()
-                    .encodeToString(launcher.getBytes(StandardCharsets.UTF_16LE));
-            new ProcessBuilder(List.of("powershell", "-NoProfile", "-WindowStyle", "Hidden",
-                    "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded)).start();
+            Files.deleteIfExists(dir.resolve("instalar.ps1"));
+            try (var old = Files.list(dir)) {
+                for (Path f : old.toList()) {
+                    if (f.getFileName().toString().startsWith("ayudante-")) {
+                        try {
+                            Files.deleteIfExists(f);
+                        } catch (IOException ignored) {
+                            // Still in use by a helper that is running.
+                        }
+                    }
+                }
+            }
+            long pid = ProcessHandle.current().pid();
+            Path helper = dir.resolve("ayudante-" + pid + ".jar");
+            Files.copy(to, helper, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            List<String> cmd = List.of(javaBin().toString(), "-Xmx32m", "-cp", helper.toAbsolutePath().toString(),
+                    Installer.class.getName(), String.valueOf(pid), from.toAbsolutePath().toString(),
+                    to.toAbsolutePath().toString(), log.toAbsolutePath().toString());
+            if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+                new ProcessBuilder(cmd).start();
+                return true;
+            }
+            Thread t = new Thread(() -> startOutsideJob(cmd), "updater-installer");
+            t.setDaemon(true);
+            t.start();
             return true;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             return false;
         }
+    }
+
+    /** Creates the helper through WMI (outside the launcher's job); starts it directly if that fails. */
+    private static void startOutsideJob(List<String> cmd) {
+        StringBuilder line = new StringBuilder();
+        for (String a : cmd) {
+            line.append(line.isEmpty() ? "" : " ").append('"').append(a).append('"');
+        }
+        String launcher = "$c = '" + line.toString().replace("'", "''") + "'\n"
+                + "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $c }\n"
+                + "if ($r -and $r.ReturnValue -eq 0) { exit 0 } else { exit 1 }\n";
+        String encoded = java.util.Base64.getEncoder().encodeToString(launcher.getBytes(StandardCharsets.UTF_16LE));
+        boolean ok = false;
+        try {
+            // Started by Java, this PowerShell gets no window; it only asks WMI to create the helper.
+            Process p = new ProcessBuilder(List.of("powershell", "-NoProfile", "-NonInteractive",
+                    "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded))
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            if (p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                ok = p.exitValue() == 0;
+            } else {
+                p.destroyForcibly();
+            }
+        } catch (IOException e) {
+            ok = false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!ok) {
+            try {
+                new ProcessBuilder(cmd).start();
+            } catch (IOException ignored) {
+                // Offered again on the next start.
+            }
+        }
+    }
+
+    /** javaw next to the game's own Java, so the helper has no console; java when there is none. */
+    private static Path javaBin() {
+        Path bin = ProcessHandle.current().info().command().map(Path::of).map(Path::getParent)
+                .orElse(Path.of(System.getProperty("java.home"), "bin"));
+        for (Path b : List.of(bin, Path.of(System.getProperty("java.home"), "bin"))) {
+            for (String n : List.of("javaw.exe", "java.exe", "java")) {
+                if (Files.isRegularFile(b.resolve(n))) {
+                    return b.resolve(n);
+                }
+            }
+        }
+        return Path.of("java");
     }
 
     /**
@@ -312,10 +353,6 @@ public final class Updater {
         } catch (IOException ignored) {
             // Nothing to resume.
         }
-    }
-
-    private static String ps(Path p) {
-        return p.toAbsolutePath().toString().replace("'", "''");
     }
 
     /** The jar this mod was loaded from (absent in the development environment). */

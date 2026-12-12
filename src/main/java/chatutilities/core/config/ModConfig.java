@@ -161,8 +161,14 @@ public final class ModConfig {
     public int volumeLegend = 70;
     public float legX = 0.5f;
     public float legY = 0.12f;
+    /** Group message notice: its own place, right side under the breeding notice by default. */
+    public float grpX = 0.99f;
+    public float grpY = 0.82f;
+    public float grpScale = 1f;
     /** Clan home names read from the server's /clan home menu the last time it was opened. */
     public java.util.List<String> clanHomes = new java.util.ArrayList<>();
+    /** The player's order of the homes in "Todos": "home" and "clan" lists of names. */
+    public java.util.Map<String, java.util.List<String>> homeOrder = new java.util.HashMap<>();
     /** The player's own groups of homes: a name, the tab (0 own homes, 1 clan) and the homes in order. */
     public java.util.List<HomeCategory> homeCats = new java.util.ArrayList<>();
     /** Protection id (upper case) to the alias set for it, as the server confirmed it. */
@@ -187,6 +193,57 @@ public final class ModConfig {
             this.tab = tab;
         }
     }
+    // ---- 1.5.0 ----
+    /** Players ignored with the Ignorar button (lower case): the server's ignore plus hidden in the mod. */
+    public java.util.List<String> ignored = new java.util.ArrayList<>();
+    /** Private messages only from friends and the players allowed below; the rest are hidden. */
+    public boolean pmBlock = false;
+    public java.util.List<String> pmAllow = new java.util.ArrayList<>();
+    /** Order of the chat tabs (ChatSection.Tab names), dragged with the right mouse button. */
+    public java.util.List<String> chatTabOrder = new java.util.ArrayList<>();
+    /** Text size of the chat lists in the panel, 0.75..1.5. */
+    public float chatTextScale = 1f;
+    /** Panel size dragged from its corner (0 = the size chosen in panelSize). */
+    public int panelW = 0;
+    public int panelH = 0;
+    /** Radial quick menu: first key held with its key (0 none, 1 Ctrl, 2 Alt, 3 Shift, or a GLFW key code). */
+    /** Wheel key codes from here up are mouse buttons: MOUSE_BASE + GLFW button. */
+    public static final int MOUSE_BASE = 1000;
+    public int wheelMod = 1;
+    /** Key of the quick menu (GLFW key code), G by default. */
+    /** Order of the actions on a player in the quick wheel, by id; null keeps the usual order. */
+    public java.util.List<String> wheelPlayerSlots;
+    public int wheelKey = 71;
+    /** Quick wheel without a player: the actions in order (ids, see QuickWheelScreen); null = the usual ones. */
+    public java.util.List<String> wheelSlots = null;
+    /** Notices: new offer in Comercio, added to / removed from a protection, group messages. */
+    public boolean noticeNewListing = true;
+    public boolean noticeProtection = true;
+    public boolean noticeGroups = true;
+    /** Servidor tab: which kinds of server announcements it keeps. */
+    public boolean srvTreasure = true;
+    public boolean srvShop = true;
+    public boolean srvLegend = true;
+    public boolean srvSanction = true;
+    /** Sounds of the categories added later: Notifier.Category name to tone name / volume. */
+    public java.util.Map<String, String> sounds = new java.util.HashMap<>();
+    public java.util.Map<String, Integer> volumes = new java.util.HashMap<>();
+    /** Last stats the server sent for each player scanned with the Pokédex (lower case name). */
+    public java.util.Map<String, ScanStats> scans = new java.util.HashMap<>();
+
+    public static class ScanStats {
+        public String name = "";
+        public int shinies;
+        public int legendaries;
+        public int medals;
+        public long battlesWon;
+        public int towerStreak;
+        public int caught;
+        public int seen;
+        public java.util.List<String> medalIds = new java.util.ArrayList<>();
+        public long at;
+    }
+
     /** "Huevo listo" notice, in the middle of the screen by default. */
     public float eggX = 0.5f;
     public float eggY = 0.4f;
@@ -247,6 +304,8 @@ public final class ModConfig {
         eggX = d.eggX;
         eggY = d.eggY;
         legX = d.legX;
+        grpX = d.grpX;
+        grpY = d.grpY;
         legY = d.legY;
         headsX = d.headsX;
         headsY = d.headsY;
@@ -264,6 +323,9 @@ public final class ModConfig {
         secOrient = 0;
         quickOrder = new java.util.ArrayList<>();
         sectionOrder = new java.util.ArrayList<>();
+        chatTabOrder = new java.util.ArrayList<>();
+        panelW = 0;
+        panelH = 0;
     }
 
     public void sanitize() {
@@ -338,6 +400,9 @@ public final class ModConfig {
         eggScale = clampScale(eggScale);
         timerScale = clampScale(timerScale);
         legY = clamp01(legY);
+        grpX = clamp01(grpX);
+        grpY = clamp01(grpY);
+        grpScale = clampScale(grpScale);
         volumeLegend = Math.max(0, Math.min(100, volumeLegend));
         if (btnColors == null) {
             btnColors = new java.util.HashMap<>();
@@ -364,11 +429,38 @@ public final class ModConfig {
             }
             hc.tab = hc.tab >= 0 && hc.tab <= 2 ? hc.tab : 0;
         }
+        if (homeOrder == null) {
+            homeOrder = new java.util.HashMap<>();
+        }
+        homeOrder.values().removeIf(java.util.Objects::isNull);
         if (clanHomes == null) {
             clanHomes = new java.util.ArrayList<>();
         }
         eggY = clamp01(eggY);
         timerY = clamp01(timerY);
+        if (ignored == null) {
+            ignored = new java.util.ArrayList<>();
+        }
+        if (pmAllow == null) {
+            pmAllow = new java.util.ArrayList<>();
+        }
+        if (chatTabOrder == null) {
+            chatTabOrder = new java.util.ArrayList<>();
+        }
+        if (sounds == null) {
+            sounds = new java.util.HashMap<>();
+        }
+        if (volumes == null) {
+            volumes = new java.util.HashMap<>();
+        }
+        if (scans == null) {
+            scans = new java.util.HashMap<>();
+        }
+        scans.values().removeIf(java.util.Objects::isNull);
+        chatTextScale = Float.isNaN(chatTextScale) || chatTextScale <= 0 ? 1f : Math.max(0.5f, Math.min(2f, chatTextScale));
+        panelW = panelW <= 0 ? 0 : Math.max(280, Math.min(4000, panelW));
+        panelH = panelH <= 0 ? 0 : Math.max(170, Math.min(3000, panelH));
+        wheelMod = wheelMod < 0 || wheelMod > 3 && wheelMod < 32 || wheelMod > MOUSE_BASE + 7 ? 1 : wheelMod;
         customAccent &= 0xFFFFFF;
         customBase &= 0xFFFFFF;
     }

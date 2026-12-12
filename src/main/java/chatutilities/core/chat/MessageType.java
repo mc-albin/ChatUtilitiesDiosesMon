@@ -9,7 +9,9 @@ public enum MessageType {
     LEGENDARY("Legendario", 0xFFFFC94D),
     TELEPORT("Teletransporte", 0xFF60A5FA),
     PAYMENT("Pago", 0xFFFBBF24),
-    SYSTEM("Servidor", 0xFFB89A5E);
+    SYSTEM("Servidor", 0xFFB89A5E),
+    /** Server announcements kept for the Servidor tab (treasures, shop, sanctions). */
+    SERVER("Anuncio", 0xFFC4B5FD);
 
     public final String label;
     public final int color;
@@ -21,7 +23,7 @@ public enum MessageType {
 
     /** Types kept in the chat history; other server/system lines are not stored. */
     public boolean isChat() {
-        return this == PLAYER || this == CLAN || this == LEGENDARY || isPrivate();
+        return this == PLAYER || this == CLAN || this == LEGENDARY || this == SERVER || isPrivate();
     }
 
     public boolean isPrivate() {

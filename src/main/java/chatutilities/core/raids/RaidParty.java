@@ -119,8 +119,16 @@ public final class RaidParty {
             started = true;
             invite = null;
         } else if (lower.startsWith("has huido de la raid") || lower.startsWith("la raid ha fracasado")
-                || lower.startsWith("recompensas de la raid entregadas")) {
+                || lower.startsWith("recompensas de la raid entregadas") || lower.startsWith("has abandonado la raid")
+                || lower.startsWith("has salido de la raid") || lower.startsWith("no estas en ninguna raid")
+                || lower.startsWith("no estás en ninguna raid") || lower.startsWith("la raid ha sido cancelada")
+                || lower.startsWith("has sido expulsado de la raid") || lower.startsWith("has sido expulsado de ")
+                && !lower.contains("protecci") && !lower.contains("clan")) {
+            // Left, finished, cancelled, kicked from the raid, or moved off the server (logs:
+            // "Has abandonado la raid.", "Has sido expulsado de survival-s2: ..."). The DiosesMon
+            // client mod keeps its lobby until the server says otherwise, so it is dropped too.
             clearRoom();
+            ClientMod.forget();
         } else if (lower.startsWith("no tienes ninguna invitacion") || lower.startsWith("esta raid ya ha empezado")
                 || lower.startsWith("la raid esta llena")) {
             invite = null;
@@ -159,11 +167,29 @@ public final class RaidParty {
     public static synchronized void reset() {
         invite = null;
         clearRoom();
+        ClientMod.forget();
     }
 
     /** Called after /raids leave was sent. */
     public static synchronized void left() {
         clearRoom();
+        ClientMod.forget();
+    }
+
+    /** Opens DiosesMon's own raid lobby screen, the same as its key (H by default). */
+    public static boolean openLobby() {
+        return ClientMod.openLobby();
+    }
+
+    /** True when DiosesMon's client mod is installed and its lobby screen can be opened. */
+    /** Only the leader of a room you are in can invite. */
+    public static boolean canInvite() {
+        String self = chatutilities.core.ChatUtilitiesCore.self();
+        return lobby(self) != null && isLeader(self);
+    }
+
+    public static boolean canOpenLobby() {
+        return ClientMod.network() != null;
     }
 
     /** Called after /raids accept was sent. */
@@ -281,6 +307,51 @@ public final class RaidParty {
             return o == null ? "" : o.toString();
         }
 
+        /** Raid id of a lobby the player already left: hidden until the server sends another one. */
+        private static String gone = "";
+        private static boolean netResolved;
+        private static Class<?> net;
+
+        static Class<?> network() {
+            if (!netResolved) {
+                netResolved = true;
+                try {
+                    net = Class.forName("net.diosesmon.client.raids.RaidsClientNetwork");
+                    net.getMethod("sendLobbyAction", String.class, String.class);
+                } catch (Throwable ignored) {
+                    net = null;
+                }
+            }
+            return net;
+        }
+
+        static boolean openLobby() {
+            Class<?> n = network();
+            if (n == null) {
+                return false;
+            }
+            try {
+                n.getMethod("sendLobbyAction", String.class, String.class).invoke(null, "OPEN_LOBBY", "");
+                return true;
+            } catch (Throwable e) {
+                return false;
+            }
+        }
+
+        /** The player left: clear DiosesMon's copy of the lobby and remember its id. */
+        static void forget() {
+            Class<?> c = state();
+            if (c == null) {
+                return;
+            }
+            try {
+                gone = str(call(c, "raidId"));
+                c.getMethod("clearLobby").invoke(null);
+            } catch (Throwable ignored) {
+                // older client mod: the id check below still hides it
+            }
+        }
+
         static Lobby lobby() {
             Class<?> c = state();
             if (c == null) {
@@ -290,6 +361,11 @@ public final class RaidParty {
                 if (!Boolean.TRUE.equals(call(c, "hasLobby"))) {
                     return null;
                 }
+                String id = str(call(c, "raidId"));
+                if (!gone.isEmpty() && gone.equals(id)) {
+                    return null;
+                }
+                gone = "";
                 List<Member> members = new ArrayList<>();
                 Object list = call(c, "members");
                 if (list instanceof List<?> l) {
@@ -315,7 +391,7 @@ public final class RaidParty {
                 return out;
             }
             try {
-                if (!Boolean.TRUE.equals(call(c, "hasLobby"))) {
+                if (!Boolean.TRUE.equals(call(c, "hasLobby")) || !gone.isEmpty() && gone.equals(str(call(c, "raidId")))) {
                     return out;
                 }
                 Object list = call(c, "requests");

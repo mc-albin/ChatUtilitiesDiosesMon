@@ -31,7 +31,8 @@ import java.util.Set;
  * with one-click TPA / invite, plus your own raid party driven by the {@code /raids} commands.
  */
 final class RaidsPane {
-    static final int SIDE = 158;
+    /** Width of the side column: narrower in a small panel (set by build). */
+    static int SIDE = 158;
     private static final int ROW = 28;
     private static final int BTN_H = 12;
     private static final long MAX_AGE_MS = 90 * 60_000L;
@@ -61,6 +62,7 @@ final class RaidsPane {
     private UiButton acceptBtn;
     private UiButton startBtn;
     private UiButton leaveBtn;
+    private UiButton openBtn;
 
     RaidsPane(ChatSection owner) {
         this.owner = owner;
@@ -78,6 +80,7 @@ final class RaidsPane {
      * @param end    bottom of the section (the side column goes down to here)
      */
     void build(TextRenderer tr, int x, int top, int w, int bottom, int end) {
+        SIDE = Math.max(124, Math.min(158, w * 2 / 5));
         this.tr = tr;
         fx = x;
         fy = top;
@@ -91,12 +94,19 @@ final class RaidsPane {
         field.setText(inviteDraft);
         picker = new PlayerPicker(field, s -> inviteDraft = s, null);
         owner.add(new UiButton(sx + SIDE - 48, fieldY, 48, 20, "Invitar", UiButton.Style.ACCENT,
-                () -> invite(picker.value())));
+                () -> invite(picker.value())).dim(() -> !RaidParty.canInvite())
+                .tooltip("Solo el líder de la sala puede invitar"));
         int half = (SIDE - 4) / 2;
         startBtn = owner.add(new UiButton(sx, fieldY - 20, half, 16, "Iniciar", UiButton.Style.SUCCESS, this::start)
                 .tooltip("Empezar la raid"));
         leaveBtn = owner.add(new UiButton(sx + half + 4, fieldY - 20, half, 16, "Salir", UiButton.Style.DANGER, this::leave)
                 .tooltip("Salir de la raid"));
+        int ow = tr.getWidth("Abrir sala") + 10;
+        openBtn = owner.add(new UiButton(sx + SIDE - ow - 4, sy + 3, ow, 13, "Abrir sala", UiButton.Style.NORMAL, () -> {
+            if (!RaidParty.openLobby()) {
+                owner.status("No se pudo abrir la sala de raids.", Theme.WARN);
+            }
+        }).tooltip("Abre el menú de raids del servidor,\nel mismo que su tecla"));
         acceptBtn = owner.add(new UiButton(sx + SIDE - 62, sy + 36, 56, 14, "Aceptar", UiButton.Style.SUCCESS, this::accept)
                 .tooltip("Unirte a la raid"));
         refresh();
@@ -111,7 +121,8 @@ final class RaidsPane {
         String self = ChatUtilitiesCore.self();
         RaidParty.Lobby lobby = RaidParty.lobby(self);
         boolean raids = ServerCommands.usable("raids");
-        acceptBtn.visible = RaidParty.invite() != null && lobby == null;
+        acceptBtn.visible = RaidParty.invite() != null;
+        openBtn.visible = RaidParty.canOpenLobby();
         acceptBtn.active = raids;
         leaveBtn.visible = lobby != null;
         leaveBtn.active = raids;
@@ -137,6 +148,10 @@ final class RaidsPane {
             return;
         }
         if (!check()) {
+            return;
+        }
+        if (!RaidParty.canInvite()) {
+            owner.status("Solo el líder de una sala de raid puede invitar.", Theme.WARN);
             return;
         }
         ServerCommands.send("raids invite " + name);
@@ -382,7 +397,7 @@ final class RaidsPane {
         long now = System.currentTimeMillis();
         int cy = sy + 18;
         RaidParty.Invite inv = RaidParty.invite();
-        if (inv != null && lobby == null) {
+        if (inv != null) {
             Theme.box(c, sx + 4, cy, SIDE - 8, 36, Theme.R_SMALL, Theme.withAlpha(Theme.GOLD, 0x1C),
                     Theme.withAlpha(Theme.GOLD, 0x70));
             PlayerSkinDrawer.draw(c, PlayerHeads.get(inv.from()), sx + 8, cy + 4, 12);
@@ -414,8 +429,9 @@ final class RaidsPane {
                 }
                 PlayerSkinDrawer.draw(c, PlayerHeads.get(m.name()), sx + 8, cy, 8);
                 boolean me = m.name().equalsIgnoreCase(self);
-                c.drawText(tr, tr.trimToWidth(m.name(), SIDE - 44), sx + 20, cy, me ? Theme.ACCENT : Theme.TEXT, false);
                 String mark = m.leader() ? "Líder" : m.ready() ? "✔" : "";
+                // The name leaves room for the mark on the right.
+                c.drawText(tr, tr.trimToWidth(m.name(), SIDE - 32 - tr.getWidth(mark)), sx + 20, cy, me ? Theme.ACCENT : Theme.TEXT, false);
                 if (!mark.isEmpty()) {
                     c.drawText(tr, mark, sx + SIDE - 7 - tr.getWidth(mark), cy, m.leader() ? Theme.GOLD : Theme.SUCCESS, false);
                 }
@@ -516,7 +532,7 @@ final class RaidsPane {
         RaidParty.Lobby lobby = RaidParty.lobby(self);
         int boxH = sh - 46;
         int cy = sy + 18;
-        if (RaidParty.invite() != null && lobby == null) {
+        if (RaidParty.invite() != null) {
             cy += 40;
         }
         if (lobby == null) {

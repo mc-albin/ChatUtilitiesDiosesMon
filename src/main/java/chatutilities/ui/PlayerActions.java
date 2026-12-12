@@ -75,6 +75,10 @@ public final class PlayerActions {
             status.accept("Las raids no est\u00e1n disponibles aqu\u00ed.", Theme.DANGER);
             return;
         }
+        if (!chatutilities.core.raids.RaidParty.canInvite()) {
+            status.accept("Solo el l\u00edder de una sala de raid puede invitar.", Theme.WARN);
+            return;
+        }
         ServerCommands.send("raids invite " + name);
         chatutilities.core.raids.RaidParty.dropRequest(name);
         status.accept("Invitación de raid enviada a " + name + ".", Theme.SUCCESS);

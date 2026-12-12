@@ -194,7 +194,7 @@ public class StatsSection extends Section {
             return;
         }
         if (data.rows().isEmpty()) {
-            c.drawText(tr, "No hay jugadores en esta página.", x + 4, top + 6, Theme.FAINT, false);
+            wrap(c, "No hay jugadores en esta página.", x + 4, top + 6, w - 8, Theme.FAINT);
             return;
         }
         int ry = top;
@@ -230,7 +230,7 @@ public class StatsSection extends Section {
         }
         if (list.isEmpty()) {
             if (!ServerLookups.playtimeLoading(now)) {
-                c.drawText(tr, "Escribe un nombre y pulsa Ver, o pulsa Mi tiempo.", x + 4, top, Theme.FAINT, false);
+                wrap(c, "Escribe un nombre y pulsa Ver, o pulsa Mi tiempo.", x + 4, top, w - 8, Theme.FAINT);
             }
             return;
         }

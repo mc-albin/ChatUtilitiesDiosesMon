@@ -23,7 +23,8 @@ public class HudEditorScreen extends Screen {
     private static final int TIMER = 6;
     private static final int EGG = 7;
     private static final int LEGEND = 8;
-    private static final int COUNT = 9;
+    private static final int GROUP = 9;
+    private static final int COUNT = 10;
     /** Unread count shown on the pending-pill preview. */
     private static final int PREVIEW_COUNT = 2;
     private static final int HANDLE = 7;
@@ -62,6 +63,7 @@ public class HudEditorScreen extends Screen {
             case FRIEND -> HudOverlay.friendRect(width, height);
             case BREED -> HudOverlay.breedRect(width, height);
             case LEGEND -> HudOverlay.legendRect(width, height);
+            case GROUP -> HudOverlay.groupRect(width, height);
             case TIMER -> HudOverlay.timerRect(width, height, width(TIMER), height(TIMER));
             case EGG -> HudOverlay.eggRect(tr(), width, height);
             default -> heads() ? HudOverlay.headsRect(width, height) : HudOverlay.clanRect(width, height);
@@ -71,7 +73,7 @@ public class HudEditorScreen extends Screen {
     /** Size of each preview before its scale. */
     private static int baseW(int which) {
         return switch (which) {
-            case TP, MSG, FRIEND, BREED, LEGEND -> HudOverlay.toastW();
+            case TP, MSG, FRIEND, BREED, LEGEND, GROUP -> HudOverlay.toastW();
             case PEND -> HudOverlay.pendingW(tr(), PREVIEW_COUNT);
             case TIMER -> HudOverlay.timerSize(tr(), 2)[0];
             case EGG -> HudOverlay.eggW(tr());
@@ -81,7 +83,7 @@ public class HudEditorScreen extends Screen {
 
     private static int baseH(int which) {
         return switch (which) {
-            case TP, MSG, FRIEND, BREED, LEGEND -> HudOverlay.TOAST_H;
+            case TP, MSG, FRIEND, BREED, LEGEND, GROUP -> HudOverlay.TOAST_H;
             case PEND -> HudOverlay.PEND_H;
             case TIMER -> HudOverlay.timerSize(tr(), 2)[1];
             case EGG -> HudOverlay.EGG_H;
@@ -116,6 +118,7 @@ public class HudEditorScreen extends Screen {
             case TIMER -> cfg.timerScale;
             case EGG -> cfg.eggScale;
             case LEGEND -> cfg.legScale;
+            case GROUP -> cfg.grpScale;
             default -> cfg.clanScale;
         };
     }
@@ -131,6 +134,7 @@ public class HudEditorScreen extends Screen {
             case TIMER -> cfg.timerScale = s;
             case EGG -> cfg.eggScale = s;
             case LEGEND -> cfg.legScale = s;
+            case GROUP -> cfg.grpScale = s;
             default -> cfg.clanScale = s;
         }
     }
@@ -200,6 +204,9 @@ public class HudEditorScreen extends Screen {
         int[] lg = rect(LEGEND);
         HudOverlay.drawToast(c, textRenderer, lg[0], lg[1], cfg.legScale, chatutilities.core.chat.MessageType.LEGENDARY.color,
                 "¡LEGENDARIO!", "Suicune · Llanura", "#item:legend", cfg.legendNotice ? 1f : 0.45f);
+        int[] gp = rect(GROUP);
+        HudOverlay.drawToast(c, textRenderer, gp[0], gp[1], cfg.grpScale, HudOverlay.GROUP_COLOR,
+                "GRUPO AMIGOS", "Jugador: mensaje del grupo", "#item:pasture", cfg.noticeGroups ? 1f : 0.45f);
         int[] egg = rect(EGG);
         HudOverlay.drawEggBox(c, textRenderer, egg[0], egg[1], cfg.eggReadyNotice ? 1f : 0.45f);
         for (int i = 0; i < COUNT; i++) {
@@ -384,6 +391,10 @@ public class HudEditorScreen extends Screen {
                 cfg.legX = fx;
                 cfg.legY = fy;
             }
+            case GROUP -> {
+                cfg.grpX = fx;
+                cfg.grpY = fy;
+            }
             default -> {
                 // Heads and full messages keep separate places.
                 if (heads()) {
@@ -415,6 +426,17 @@ public class HudEditorScreen extends Screen {
     public void close() {
         ModConfig.save();
         client.setScreen(parent);
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        if (chatutilities.fabric.ChatUtilitiesFabric.configKeyPressed(key, scan)) {
+            // Same key that opened the settings: closes everything.
+            ModConfig.save();
+            client.setScreen(null);
+            return true;
+        }
+        return super.keyPressed(key, scan, modifiers);
     }
 
     @Override

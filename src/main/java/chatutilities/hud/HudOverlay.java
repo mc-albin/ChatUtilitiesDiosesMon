@@ -98,6 +98,11 @@ public final class HudOverlay {
         return rect(cfg.frX, cfg.frY, noticeW(cfg.frScale), noticeH(cfg.frScale), sw, sh);
     }
 
+    public static int[] groupRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.grpX, cfg.grpY, noticeW(cfg.grpScale), noticeH(cfg.grpScale), sw, sh);
+    }
+
     public static int[] legendRect(int sw, int sh) {
         ModConfig cfg = ModConfig.get();
         return rect(cfg.legX, cfg.legY, noticeW(cfg.legScale), noticeH(cfg.legScale), sw, sh);
@@ -358,7 +363,7 @@ public final class HudOverlay {
         if (cfg.breedNotices && bn != null && now - bn.at() < window + 2_000L) {
             int[] r = breedRect(sw, sh);
             ItemStack icon = switch (bn.kind()) {
-                case HATCHED -> new ItemStack(Items.EGG);
+                case HATCHED -> chatutilities.ui.Icons.eggReady();
                 case COLLECTED, READY_MANY -> chatutilities.ui.Icons.eggReady();
                 default -> chatutilities.ui.Icons.pasture();
             };
@@ -379,6 +384,27 @@ public final class HudOverlay {
             long life = life(Layout.of(mc.textRenderer, tn.title(), tn.line(), toastW()), window);
             drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, tn.title(), tn.line(), "",
                     now - tn.at(), life, new ItemStack(Items.SPYGLASS));
+        }
+        // Group messages: their own place, look and size.
+        chatutilities.core.Notices.Notice grp = chatutilities.core.Notices.group();
+        if (grp != null && now - grp.at() < window + 2_000L) {
+            int[] r = groupRect(sw, sh);
+            int colon = grp.line().indexOf(':');
+            String who = colon > 0 && colon <= 16 ? grp.line().substring(0, colon) : "";
+            String head = who.matches("[A-Za-z0-9_]{3,16}") ? who : "#item:pasture";
+            drawSlideToast(c, mc.textRenderer, r[0], r[1], toastW(), cfg.grpScale, GROUP_COLOR, grp.title(), grp.line(),
+                    head, now - grp.at(), window);
+        }
+        // Comercio / Protecciones notices, in the breeding notice's place when it is free.
+        chatutilities.core.Notices.Notice gn = chatutilities.core.Notices.last();
+        boolean tradeShown = nn != null || tn != null && now - tn.at() < window + 2_000L;
+        if (gn != null && now - gn.at() < window + 2_000L && !breedShown && !tradeShown) {
+            int[] r = breedRect(sw, sh);
+            long life = life(Layout.of(mc.textRenderer, gn.title(), gn.line(), toastW()), window);
+            ItemStack icon = gn.kind() == chatutilities.core.Notices.Kind.LISTING ? new ItemStack(Items.EMERALD)
+                    : new ItemStack(Items.SHIELD);
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, gn.title(), gn.line(), "",
+                    now - gn.at(), life, icon);
         }
         if (cfg.breedTimer) {
             drawBreedTimer(c, mc.textRenderer, sw, sh, false);
@@ -645,7 +671,9 @@ public final class HudOverlay {
         Theme.round(c, x + 1, y + 2, w, h, h / 2, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, x, y, w, h, h / 2, Theme.withAlpha(Theme.BASE, (int) (a * 0.9f)), Theme.withAlpha(accent, (int) (a * 0.6f)));
         if (alpha > 0.4f) {
-            c.drawItem(new ItemStack(q.kind() == ChatUtilitiesCore.QuickKind.FEED ? Items.COOKED_BEEF : Items.RED_BED), x + 7, y + 3);
+            c.drawItem(q.kind() == ChatUtilitiesCore.QuickKind.HATCH ? chatutilities.ui.Icons.eggReady()
+                    : q.kind() == ChatUtilitiesCore.QuickKind.INFO ? new ItemStack(Items.BOOK)
+                    : new ItemStack(q.kind() == ChatUtilitiesCore.QuickKind.FEED ? Items.COOKED_BEEF : Items.RED_BED), x + 7, y + 3);
         }
         if (a >= 30) {
             c.drawText(tr, q.text(), x + 27, y + 7, Theme.withAlpha(Theme.TEXT, a), false);
@@ -943,6 +971,8 @@ public final class HudOverlay {
 
     // ---- notices: full message, whole-notice scale ----
 
+    /** Accent of the group notices. */
+    public static final int GROUP_COLOR = 0xFF2DD4BF;
     private static final int TEXT_X = 31;
     private static final int HEAD_BOX = 32;
 
@@ -1080,7 +1110,7 @@ public final class HudOverlay {
                 Theme.withAlpha(Theme.EDGE, (int) (a * 0.34f)));
         Theme.round(c, 3, 7, 2, l.height() - 14, 1, Theme.withAlpha(accent, a));
         if (head != null && head.startsWith("#item:")) {
-            c.drawItem(head.endsWith("legend") ? pokemonIcon("suicune") : head.endsWith("egg") ? new ItemStack(Items.EGG)
+            c.drawItem(head.endsWith("legend") ? pokemonIcon("suicune") : head.endsWith("egg") ? chatutilities.ui.Icons.eggReady()
                     : chatutilities.ui.Icons.pasture(), 8, 8);
         } else {
             drawHead(c, head, 16, 16, 16, 1f, alpha);

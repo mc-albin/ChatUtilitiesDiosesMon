@@ -123,7 +123,8 @@ public final class PokeShares {
         JsonObject o = new JsonObject();
         o.addProperty("k", "item");
         o.add("st", st);
-        return o.toString().length() > 2000 ? null : o;
+        // A full shulker box fits (its contents travel with it).
+        return o.toString().length() > 5800 ? null : o;
     }
 
     public static String itemLine(net.minecraft.item.ItemStack s) {
@@ -230,6 +231,30 @@ public final class PokeShares {
             return;
         }
         add(new ChatEntry(now, MessageType.CLAN, from, "", text, tag, rank, false, Text.literal(text)), card);
+    }
+
+    /** Text line of a received card (Pokémon or item), or null when it is not valid. */
+    public static String describe(JsonElement json) {
+        if (json == null || !json.isJsonObject()) {
+            return null;
+        }
+        JsonObject in = json.getAsJsonObject();
+        if (in.has("k") && "item".equals(in.get("k").getAsString())) {
+            net.minecraft.item.ItemStack s = decode(in.get("st"));
+            return s == null || s.isEmpty() ? null : itemLine(s);
+        }
+        PokeCard c = PokeCard.fromJson(json);
+        return c == null ? null : line(c);
+    }
+
+    /** Shows this card on a message that is not part of the chat log (group messages). */
+    public static void attach(ChatEntry e, JsonObject card) {
+        synchronized (PokeShares.class) {
+            load();
+            CARDS.put(key(e), card);
+            version++;
+        }
+        save();
     }
 
     private static void add(ChatEntry e, JsonObject card) {

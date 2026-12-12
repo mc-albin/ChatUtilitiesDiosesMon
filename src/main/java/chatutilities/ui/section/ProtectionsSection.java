@@ -270,14 +270,26 @@ public class ProtectionsSection extends Section {
         });
     }
 
+    /** Left edge of the buttons on the "Aquí" tab. */
+    private int infoLeft;
+
+    @Override
+    public int minBodyH() {
+        return 150;
+    }
+
     @Override
     protected void build() {
         aliasField = null;
         if (tab == 1) {
-            add(new UiButton(x + w - 120, y + 2, 120, ROW_H, "Consultar aquí", UiButton.Style.ACCENT, this::askInfo));
+            int qw = Math.min(120, tr.getWidth("Consultar aquí") + 16);
+            add(new UiButton(x + w - qw, y + 2, qw, ROW_H, "Consultar aquí", UiButton.Style.ACCENT, this::askInfo));
+            infoLeft = x + w - qw;
             Protections.Info in = Protections.info();
             if (in != null && !in.none() && !in.name().isEmpty() && has("tp")) {
-                add(new UiButton(x + w - 190, y + 2, 66, ROW_H, "Ir aquí", UiButton.Style.NORMAL,
+                int gw = tr.getWidth("Ir aquí") + 16;
+                infoLeft -= gw + 4;
+                add(new UiButton(infoLeft, y + 2, gw, ROW_H, "Ir aquí", UiButton.Style.NORMAL,
                         () -> teleport(in.name())));
             }
             return;
@@ -362,7 +374,7 @@ public class ProtectionsSection extends Section {
         minis.clear();
         chips.clear();
         if (node("p") == null) {
-            c.drawText(tr, "Las protecciones no están disponibles aquí.", x + 2, y + 6, Theme.FAINT, false);
+            wrap(c, "Las protecciones no están disponibles aquí.", x + 2, y + 6, w - 4, Theme.FAINT);
             return;
         }
         if (tab == 0) {
@@ -564,7 +576,7 @@ public class ProtectionsSection extends Section {
             }
         }
         if (!canTp) {
-            c.drawText(tr, "Ir a las protecciones no está disponible aquí.", x + 2, bottom - 10, Theme.FAINT, false);
+            line(c, "Ir a las protecciones no está disponible aquí.", x + 2, bottom - 10, w - 4, Theme.FAINT);
         }
     }
 
@@ -605,20 +617,22 @@ public class ProtectionsSection extends Section {
     private void renderInfo(DrawContext c) {
         long now = System.currentTimeMillis();
         Protections.Info in = Protections.info();
-        if (Protections.infoLoading(now)) {
-            c.drawText(tr, "Consultando…", x + 2, y + 6, Theme.FAINT, false);
-        } else {
-            c.drawText(tr, "La protección donde estás parado.", x + 2, y + 6, Theme.MUTED, false);
+        // Left of the buttons only: shorter when narrow, hidden when there is no room.
+        int room = infoLeft - x - 8;
+        String lead = Protections.infoLoading(now) ? "Consultando…"
+                : tr.getWidth("La protección donde estás parado.") <= room ? "La protección donde estás parado." : "Aquí";
+        if (tr.getWidth(lead) <= room) {
+            c.drawText(tr, lead, x + 2, y + 6, lead.equals("Consultando…") ? Theme.FAINT : Theme.MUTED, false);
         }
         int top = y + 26;
         if (in == null) {
             if (!has("info")) {
-                c.drawText(tr, "Consultar protecciones no está disponible aquí.", x + 2, top + 4, Theme.FAINT, false);
+                wrap(c, "Consultar protecciones no está disponible aquí.", x + 2, top + 4, w - 4, Theme.FAINT);
             }
             return;
         }
         if (in.none()) {
-            c.drawText(tr, "No hay ninguna protección en tu posición.", x + 2, top + 4, Theme.TEXT, false);
+            wrap(c, "No hay ninguna protección en tu posición.", x + 2, top + 4, w - 4, Theme.TEXT);
             return;
         }
         int bottom = y + h - 14;
@@ -636,15 +650,28 @@ public class ProtectionsSection extends Section {
         int px = x + 44;
         px = pill(c, px, top + 23, in.size(), Theme.INFO);
         if (!in.created().isEmpty()) {
-            pill(c, px + 4, top + 23, "Creada " + in.created(), Theme.MUTED);
+            String made = "Creada " + in.created();
+            if (px + 4 + tr.getWidth(made) + 10 > x + w - 6) {
+                made = in.created();
+            }
+            if (px + 4 + tr.getWidth(made) + 10 <= x + w - 6) {
+                pill(c, px + 4, top + 23, made, Theme.MUTED);
+            }
         }
         int ly = top + 44;
         c.fill(x + 8, ly, x + w - 8, ly + 1, Theme.BORDER);
         ly += 8;
         // Place: two columns when there is room.
         int half = (w - 24) / 2;
-        place(c, x + 10, ly, half, "Ubicación", in.location());
-        place(c, x + 14 + half, ly, half, "Bordes", in.borders());
+        if (half >= tr.getWidth(in.borders()) + 4 || w < 200) {
+            place(c, x + 10, ly, half, "Ubicación", in.location());
+            place(c, x + 14 + half, ly, half, "Bordes", in.borders());
+        } else {
+            // Narrow: the borders under the location, the full width each.
+            place(c, x + 10, ly, w - 20, "Ubicación", in.location());
+            ly += 26;
+            place(c, x + 10, ly, w - 20, "Bordes", in.borders());
+        }
         ly += 26;
         c.fill(x + 8, ly, x + w - 8, ly + 1, Theme.BORDER);
         ly += 8;

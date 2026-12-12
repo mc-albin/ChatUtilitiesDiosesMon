@@ -30,6 +30,9 @@ public class ItemCardScreen extends Screen {
     private int ph;
     private int scroll;
     private int visible;
+    /** What a shulker box (or a bundle) holds, slot by slot; empty for other items. */
+    private final List<ItemStack> inside = new ArrayList<>();
+    private int gridY;
 
     public ItemCardScreen(Screen parent, ItemStack stack, String from) {
         super(Text.literal("Ítem"));
@@ -66,20 +69,49 @@ public class ItemCardScreen extends Screen {
         return out;
     }
 
+    /** Fills {@link #inside}: the box's slots in order, or the bundle's stacks. */
+    private void readContents() {
+        inside.clear();
+        var box = stack.get(net.minecraft.component.DataComponentTypes.CONTAINER);
+        if (box != null) {
+            net.minecraft.util.collection.DefaultedList<ItemStack> slots =
+                    net.minecraft.util.collection.DefaultedList.ofSize(27, ItemStack.EMPTY);
+            box.copyTo(slots);
+            inside.addAll(slots);
+            return;
+        }
+        var bundle = stack.get(net.minecraft.component.DataComponentTypes.BUNDLE_CONTENTS);
+        if (bundle != null) {
+            bundle.iterate().forEach(inside::add);
+        }
+    }
+
     @Override
     protected void init() {
         lines.clear();
+        readContents();
         int tw = W - LEFT - 14;
-        for (Text t : details()) {
-            lines.addAll(textRenderer.wrapLines(t, tw));
+        if (inside.isEmpty()) {
+            for (Text t : details()) {
+                lines.addAll(textRenderer.wrapLines(t, tw));
+            }
         }
         int maxLines = Math.max(3, (height - 80) / 10);
         visible = Math.min(lines.size(), maxLines);
         int right = 28 + visible * 10;
         int left = 10 + 40 + (stack.isDamageable() ? 22 : 0) + (stack.getCount() > 1 ? 10 : 0);
         ph = Math.max(left, right) + 10 + (from.isEmpty() ? 0 : 10);
+        if (!inside.isEmpty()) {
+            // The contents in rows of nine, under the icon and the name.
+            gridY = Math.max(left, right) + 4;
+            ph += rows() * 18 + 8;
+        }
         px = (width - W) / 2;
         py = Math.max(4, (height - ph) / 2);
+    }
+
+    private int rows() {
+        return Math.max(1, (inside.size() + 8) / 9);
     }
 
     @Override
@@ -130,7 +162,28 @@ public class ItemCardScreen extends Screen {
         c.fill(tx, py + 21, px + W - 10, py + 22, Theme.BORDER);
         int y = py + 27;
         if (lines.isEmpty()) {
-            c.drawText(textRenderer, "Sin más detalles.", tx, y, Theme.FAINT, false);
+            long n = inside.stream().filter(st -> !st.isEmpty()).count();
+            c.drawText(textRenderer, inside.isEmpty() ? "Sin más detalles." : n == 0 ? "Vacío." : "Contenido:",
+                    tx, y, Theme.FAINT, false);
+        }
+        ItemStack hovered = null;
+        if (!inside.isEmpty()) {
+            int gx = px + (W - 9 * 18) / 2;
+            int gy = py + gridY;
+            for (int i = 0; i < inside.size(); i++) {
+                int sx = gx + (i % 9) * 18;
+                int sy = gy + (i / 9) * 18;
+                boolean on = mouseX >= sx && mouseX < sx + 18 && mouseY >= sy && mouseY < sy + 18;
+                Theme.round(c, sx + 1, sy + 1, 16, 16, 2, on ? Theme.CARD_HOVER : Theme.withAlpha(0x000000, 0x50));
+                ItemStack st = inside.get(i);
+                if (!st.isEmpty()) {
+                    c.drawItem(st, sx + 1, sy + 1);
+                    c.drawItemInSlot(textRenderer, st, sx + 1, sy + 1);
+                    if (on) {
+                        hovered = st;
+                    }
+                }
+            }
         }
         int max = Math.max(0, lines.size() - visible);
         scroll = Math.max(0, Math.min(scroll, max));
@@ -141,6 +194,9 @@ public class ItemCardScreen extends Screen {
         if (!from.isEmpty()) {
             String f = "Compartido por " + from;
             c.drawText(textRenderer, f, px + W - 10 - textRenderer.getWidth(f), py + ph - 14, Theme.FAINT, false);
+        }
+        if (hovered != null) {
+            c.drawItemTooltip(textRenderer, hovered, mouseX, mouseY);
         }
     }
 

@@ -15,7 +15,7 @@ import java.util.function.Function;
 /** Settings, independent from the main panel. Every change is saved immediately. */
 public class ConfigScreen extends ScaledScreen {
     public enum Tab {
-        ALERTS("Avisos"), SOUNDS("Sonidos"), SIZES("Tamaños"), COMMANDS("Panel"), THEME("Tema");
+        ALERTS("Avisos"), CHAT("Chat"), SOUNDS("Sonidos"), SIZES("Tamaños"), COMMANDS("Panel"), THEME("Tema");
 
         final String label;
 
@@ -78,9 +78,19 @@ public class ConfigScreen extends ScaledScreen {
     }
 
     @Override
+    protected int minWidth() {
+        return 426;
+    }
+
+    @Override
+    protected int minHeight() {
+        return 342;
+    }
+
+    @Override
     protected void initScaled() {
-        pw = Math.min(width - 16, 390);
-        ph = Math.min(height - 16, 296);
+        pw = Math.min(width - 16, 410);
+        ph = Math.min(height - 16, 326);
         px = (width - pw) / 2;
         py = (height - ph) / 2;
         int bx = px + 12;
@@ -124,7 +134,7 @@ public class ConfigScreen extends ScaledScreen {
             by += 22;
             slider(bx, by, half, "Avisos", 1, 20, 1, cfg.notificationSeconds,
                     v -> (int) v + " s", v -> cfg.notificationSeconds = (int) v);
-            slider(bx + half + 4, by, half, "Opacidad", 25, 100, 5, Math.round(cfg.panelOpacity / 2.55f),
+            slider(bx + half + 4, by, half, "Opacidad", 25, 100, 1, Math.round(cfg.panelOpacity / 2.55f),
                     v -> (int) v + "%", v -> cfg.panelOpacity = (int) Math.round(v * 2.55));
             by += 22;
             toggle(bx, by, half, "Ocultar clan del chat", c -> c.hideClanInVanilla, c -> c.hideClanInVanilla = !c.hideClanInVanilla);
@@ -140,6 +150,9 @@ public class ConfigScreen extends ScaledScreen {
             by += 22;
             toggle(bx, by, half, "\u00cdcono del mod en Tab", c -> c.modIconTab, c -> c.modIconTab = !c.modIconTab);
             toggle(bx + half + 4, by, half, "\u00cdcono junto al nombre", c -> c.modIconHead, c -> c.modIconHead = !c.modIconHead);
+        }
+        if (tab == Tab.CHAT) {
+            buildChat(bx, by, bw, half, cfg);
         }
         if (tab == Tab.COMMANDS) {
             int resetW = 22;
@@ -222,23 +235,28 @@ public class ConfigScreen extends ScaledScreen {
             }
         }
         if (tab == Tab.SOUNDS) {
-            for (Notifier.Category cat : Notifier.Category.values()) {
-                int toneX = bx + 64;
+            Notifier.Category[] cats = Notifier.Category.values();
+            int step = Math.max(14, Math.min(19, (sepY - 4 - by) / cats.length));
+            int rowH = Math.min(18, step - 1);
+            for (Notifier.Category cat : cats) {
+                int toneX = bx + 74;
                 int playW = 22;
                 int volW = 96;
-                int toneW = bw - 64 - 4 - volW - 4 - playW;
+                int toneW = bw - 74 - 4 - volW - 4 - playW;
                 Notifier.Tone tone = Notifier.tone(cat);
-                button(toneX, by, toneW, tone.label, () -> {
+                addDrawableChild(new UiButton(toneX, by, toneW, rowH, tone.label, UiButton.Style.NORMAL, () -> {
                     Notifier.setTone(cat, Notifier.tone(cat).next());
                     Notifier.play(cat);
-                });
+                    save();
+                }).tooltip("Sonido de: " + cat.label + "\nClic para cambiarlo y oírlo"));
                 int vx = toneX + toneW + 4;
-                addDrawableChild(new UiSlider(vx, by, volW, 18, "Vol", 0, 100, 5, Notifier.volume(cat),
+                UiSlider vol = addDrawableChild(new UiSlider(vx, by, volW, rowH, "Vol", 0, 100, 1, Notifier.volume(cat),
                         v -> (int) v + "%", v -> Notifier.setVolume(cat, (int) v), () -> Notifier.play(cat)));
-                addDrawableChild(new UiButton(vx + volW + 4, by, playW, 18, "▶", UiButton.Style.NORMAL,
+                describe(vol, "Volumen de: " + cat.label);
+                addDrawableChild(new UiButton(vx + volW + 4, by, playW, rowH, "▶", UiButton.Style.NORMAL,
                         () -> Notifier.play(cat)).tooltip("Probar"));
-                labels.add(new Object[]{cat.label, bx, by + 5, Theme.TEXT});
-                by += 19;
+                labels.add(new Object[]{cat.label, bx, by + (rowH - 8) / 2, Theme.TEXT});
+                by += step;
             }
             if (by + 24 < py + ph - 30) {
                 note(by + 4, "Pulsa el tono para cambiarlo y oírlo. Arrastra la barra para el volumen.");
@@ -246,7 +264,12 @@ public class ConfigScreen extends ScaledScreen {
         }
         if (tab == Tab.SIZES) {
             slider(bx, by, bw, "Panel", 0, 2, 1, cfg.panelSize,
-                    v -> PANEL_SIZES[(int) v], v -> cfg.panelSize = (int) v);
+                    v -> PANEL_SIZES[(int) v], v -> {
+                        cfg.panelSize = (int) v;
+                        // A chosen size replaces the one dragged from the corner.
+                        cfg.panelW = 0;
+                        cfg.panelH = 0;
+                    });
             by += 22;
             slider(bx, by, bw, "Ancho de privados y TP", 160, 320, 10, cfg.toastWidth,
                     v -> (int) v + " px", v -> cfg.toastWidth = (int) v);
@@ -255,17 +278,17 @@ public class ConfigScreen extends ScaledScreen {
             slider(bx, by, bw, "Ancho del clan", 170, 400, 10, cfg.clanWidth == 0 ? 170 : cfg.clanWidth,
                     v -> v <= 170 ? "igual que el chat" : (int) v + " px", v -> cfg.clanWidth = v <= 170 ? 0 : (int) v);
             by += 22;
-            slider(bx, by, half, "Privados", 50, 200, 5, Math.round(cfg.toastScale * 100),
+            slider(bx, by, half, "Privados", 50, 200, 1, Math.round(cfg.toastScale * 100),
                     v -> (int) v + "%", v -> cfg.toastScale = (float) (v / 100.0));
-            slider(bx + half + 4, by, half, "TP", 50, 200, 5, Math.round(cfg.tpScale * 100),
+            slider(bx + half + 4, by, half, "TP", 50, 200, 1, Math.round(cfg.tpScale * 100),
                     v -> (int) v + "%", v -> cfg.tpScale = (float) (v / 100.0));
             by += 22;
-            slider(bx, by, half, "Clan", 50, 200, 5, Math.round(cfg.clanScale * 100),
+            slider(bx, by, half, "Clan", 50, 200, 1, Math.round(cfg.clanScale * 100),
                     v -> (int) v + "%", v -> cfg.clanScale = (float) (v / 100.0));
             slider(bx + half + 4, by, half, "Clan en pantalla", 1, 5, 1, cfg.clanMaxShown,
                     v -> Integer.toString((int) v), v -> cfg.clanMaxShown = (int) v);
             by += 22;
-            slider(bx, by, bw, "Scoreboard", 40, 100, 5, Math.round(cfg.scoreboardScale * 100),
+            slider(bx, by, bw, "Scoreboard", 40, 100, 1, Math.round(cfg.scoreboardScale * 100),
                     v -> (int) v + "%" + (v >= 100 ? " (normal)" : ""), v -> cfg.scoreboardScale = (float) (v / 100.0));
 
         }
@@ -413,6 +436,22 @@ public class ConfigScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseClickedScaled(double mx, double my, int button) {
+        if (capturing || capturingMod) {
+            // Middle and side buttons are taken; left or right click cancels.
+            ModConfig cfg = ModConfig.get();
+            int code = ModConfig.MOUSE_BASE + button;
+            if (button >= 2) {
+                if (capturingMod && code != cfg.wheelKey) {
+                    cfg.wheelMod = code;
+                } else if (capturing && code != cfg.wheelMod) {
+                    cfg.wheelKey = code;
+                }
+            }
+            capturing = false;
+            capturingMod = false;
+            save();
+            return true;
+        }
         if (tab == Tab.THEME && btnY >= 0 && (button == 0 || button == 1)) {
             for (int i = 0; i < Theme.BTN_KEYS.length; i++) {
                 int[] r = btnChip(i);
@@ -541,7 +580,205 @@ public class ConfigScreen extends ScaledScreen {
     /** Slider that updates the setting while dragging and saves when released. */
     private UiSlider slider(int x, int y, int w, String label, double min, double max, double step, double value,
                             java.util.function.DoubleFunction<String> format, java.util.function.DoubleConsumer set) {
-        return addDrawableChild(new UiSlider(x, y, w, 18, label, min, max, step, value, format, set, this::persist));
+        UiSlider s = addDrawableChild(new UiSlider(x, y, w, 18, label, min, max, step, value, format, set, this::persist));
+        describe(s, DESC.get(label));
+        return s;
+    }
+
+    private static void describe(net.minecraft.client.gui.widget.ClickableWidget w, String text) {
+        if (text != null && !text.isEmpty()) {
+            w.setTooltip(net.minecraft.client.gui.tooltip.Tooltip.of(Text.literal(text)));
+        }
+    }
+
+    /** What every option does, shown when the mouse is over it. Keyed by the option's label. */
+    private static final java.util.Map<String, String> DESC = java.util.Map.ofEntries(
+            java.util.Map.entry("Avisos de TP", "Muestra un aviso cuando alguien te pide TP, con botones para aceptar o rechazar."),
+            java.util.Map.entry("Invitación raid", "Avisa cuando te invitan a una raid."),
+            java.util.Map.entry("Aviso de privados", "Muestra en pantalla los mensajes privados que te llegan."),
+            java.util.Map.entry("Pendientes fijo", "Deja a la vista una pastilla con lo que tienes pendiente: TP, privados sin leer y raids."),
+            java.util.Map.entry("Visor del clan", "Muestra los últimos mensajes del clan en pantalla, junto al chat."),
+            java.util.Map.entry("En pantalla", "Cuántos mensajes del clan se ven a la vez."),
+            java.util.Map.entry("Clan solo cabezas", "En el visor del clan se ve la cabeza del jugador en lugar de su nombre."),
+            java.util.Map.entry("Avisos", "Cuántos segundos se queda cada aviso en pantalla."),
+            java.util.Map.entry("Opacidad", "Transparencia del fondo del panel y de los avisos."),
+            java.util.Map.entry("Ocultar clan del chat", "Quita los mensajes del clan del chat de Minecraft. Siguen en el panel y en el visor."),
+            java.util.Map.entry("Ocultar chat MC", "Esconde el chat de Minecraft. Todo sigue llegando al panel del mod."),
+            java.util.Map.entry("Aviso de amistad", "Avisa cuando alguien te manda una solicitud de amistad o la acepta."),
+            java.util.Map.entry("Avisos de crianza", "Avisos de la guardería: huevos puestos y Pokémon listos."),
+            java.util.Map.entry("Huevo listo", "Aviso grande en el centro cuando un huevo está listo para abrir."),
+            java.util.Map.entry("Tiempos", "Muestra cuánto falta para el siguiente huevo de la guardería."),
+            java.util.Map.entry("Legendario", "Avisa cuando aparece un Pokémon legendario en el servidor."),
+            java.util.Map.entry("\u00cdcono del mod en Tab", "Marca en la lista de jugadores a quienes también usan el mod."),
+            java.util.Map.entry("\u00cdcono junto al nombre", "Marca sobre la cabeza de los jugadores que usan el mod."),
+            java.util.Map.entry("Panel", "Tamaño del panel. Al elegirlo se quita el tamaño que arrastraste desde la esquina."),
+            java.util.Map.entry("Ancho de privados y TP", "Ancho de los avisos de mensajes privados y de TP."),
+            java.util.Map.entry("Ancho del clan", "Ancho del visor del clan. Al mínimo usa el mismo ancho que el chat."),
+            java.util.Map.entry("Privados", "Tamaño de los avisos de mensajes privados."),
+            java.util.Map.entry("TP", "Tamaño de los avisos de TP."),
+            java.util.Map.entry("Clan", "Tamaño del visor del clan."),
+            java.util.Map.entry("Clan en pantalla", "Cuántos mensajes del clan se ven a la vez."),
+            java.util.Map.entry("Scoreboard", "Tamaño de la tabla de la derecha de la pantalla."),
+            java.util.Map.entry("Letra del chat", "Tamaño de la letra de los mensajes en el panel del chat."),
+            java.util.Map.entry("Solo amigos en privados", "Solo te llegan privados de tus amigos y de los jugadores que permitas. El resto se oculta solo en tu PC."),
+            java.util.Map.entry("Nueva oferta", "Avisa con sonido cuando alguien publica una oferta en Comercio."),
+            java.util.Map.entry("Protecciones", "Avisa con sonido cuando te agregan, te ascienden o te quitan de una protección."),
+            java.util.Map.entry("Grupos", "Avisa con sonido de los mensajes e invitaciones de tus grupos."),
+            java.util.Map.entry("Tesoros", "En la pestaña Servidor: cofres y tesoros abiertos por los jugadores."),
+            java.util.Map.entry("Tienda", "En la pestaña Servidor: compras en la tienda de DCoins."),
+            java.util.Map.entry("Legendarios", "En la pestaña Servidor: avisos de legendarios."),
+            java.util.Map.entry("Sanciones", "En la pestaña Servidor: sanciones y sanciones retiradas."),
+            java.util.Map.entry("Rojo", "Cantidad de rojo del color."),
+            java.util.Map.entry("Verde", "Cantidad de verde del color."),
+            java.util.Map.entry("Azul", "Cantidad de azul del color."));
+
+    /** Rueda rápida: the key being chosen. */
+    private boolean capturing;
+    /** The first key of the combination is being chosen. */
+    private boolean capturingMod;
+    private chatutilities.ui.widget.UiField allowField;
+
+    private static final String[] MODS = {"Ninguna", "Ctrl", "Alt", "Shift"};
+
+    private static String keyName(int key) {
+        if (key >= ModConfig.MOUSE_BASE) {
+            return "Ratón " + (key - ModConfig.MOUSE_BASE + 1);
+        }
+        return net.minecraft.client.util.InputUtil.fromKeyCode(key, 0).getLocalizedText().getString();
+    }
+
+    /** Chat tab: text size, who can write to you in private, the quick wheel, new notices and the Servidor tab. */
+    private void buildChat(int bx, int by, int bw, int half, ModConfig cfg) {
+        slider(bx, by, bw, "Letra del chat", 50, 200, 1, Math.round(cfg.chatTextScale * 100),
+                v -> (int) v + "%" + ((int) v == 100 ? " (normal)" : ""), v -> cfg.chatTextScale = (float) (v / 100.0));
+        by += 22;
+        toggle(bx, by, half, "Solo amigos en privados", c -> c.pmBlock, c -> c.pmBlock = !c.pmBlock);
+        allowField = addDrawableChild(new chatutilities.ui.widget.UiField(textRenderer, bx + half + 4, by + 1, half - 54, 16, "Jugador…"));
+        allowField.setMaxLength(16);
+        allowField.setTextPredicate(t -> t.matches("[A-Za-z0-9_]*"));
+        UiButton add = addDrawableChild(new UiButton(bx + bw - 46, by, 46, 18, "Permitir", UiButton.Style.NORMAL, () -> {
+            String n = allowField.getText().strip();
+            if (!n.isEmpty() && !chatutilities.core.chat.Blocks.allowed(n)) {
+                chatutilities.core.chat.Blocks.toggleAllowed(n);
+            }
+            save();
+        }));
+        add.tooltip("Sus privados te llegan aunque no sea tu amigo.");
+        by += 22;
+        by = nameChips(bx, by, bw, "Permitidos", cfg.pmAllow, n -> chatutilities.core.chat.Blocks.toggleAllowed(n),
+                "Clic para quitarlo de permitidos");
+        by = nameChips(bx, by, bw, "Ignorados", cfg.ignored, n -> chatutilities.core.chat.Blocks.toggleIgnore(n),
+                "Clic para dejar de ignorarlo");
+        by += 2;
+        labels.add(new Object[]{"Rueda rápida", bx, by + 5, Theme.ACCENT});
+        int lw = 74;
+        int cw = (bw - lw - 4) / 2;
+        String mod = cfg.wheelMod <= 3 ? MODS[cfg.wheelMod] : keyName(cfg.wheelMod);
+        addDrawableChild(new UiButton(bx + lw, by, cw, 18, capturingMod ? "Pulsa una tecla…" : "1.ª tecla: " + mod,
+                capturingMod ? UiButton.Style.ACCENT : UiButton.Style.NORMAL, () -> {
+            capturingMod = !capturingMod;
+            capturing = false;
+            clearAndInit();
+        })).tooltip("Tecla que mantienes pulsada antes de la otra. Clic y pulsa cualquier tecla o botón del ratón."
+                + "\nRetroceso: ninguna, para abrir la rueda con una sola tecla. Esc cancela.");
+        addDrawableChild(new UiButton(bx + lw + cw + 4, by, bw - lw - cw - 4, 18,
+                capturing ? "Pulsa una tecla…" : "Tecla: " + keyName(cfg.wheelKey),
+                capturing ? UiButton.Style.ACCENT : UiButton.Style.NORMAL, () -> {
+            capturing = !capturing;
+            capturingMod = false;
+            clearAndInit();
+        })).tooltip("La rueda abre acciones del jugador que miras o accesos rápidos. Clic y pulsa la tecla nueva o un botón del ratón, como el central o los laterales; Esc cancela.");
+        by += 22;
+        labels.add(new Object[]{"Avisos nuevos", bx, by + 5, Theme.ACCENT});
+        int tw = (bw - lw - 8) / 3;
+        toggle(bx + lw, by, tw, "Nueva oferta", c -> c.noticeNewListing, c -> c.noticeNewListing = !c.noticeNewListing);
+        toggle(bx + lw + tw + 4, by, tw, "Protecciones", c -> c.noticeProtection, c -> c.noticeProtection = !c.noticeProtection);
+        toggle(bx + lw + 2 * (tw + 4), by, bw - lw - 2 * (tw + 4), "Grupos", c -> c.noticeGroups, c -> c.noticeGroups = !c.noticeGroups);
+        by += 22;
+        labels.add(new Object[]{"Pestaña Servidor", bx, by + 5, Theme.ACCENT});
+        by += 16;
+        int qw = (bw - 12) / 4;
+        toggle(bx, by, qw, "Tesoros", c -> c.srvTreasure, c -> c.srvTreasure = !c.srvTreasure);
+        toggle(bx + qw + 4, by, qw, "Tienda", c -> c.srvShop, c -> c.srvShop = !c.srvShop);
+        toggle(bx + 2 * (qw + 4), by, qw, "Legendarios", c -> c.srvLegend, c -> c.srvLegend = !c.srvLegend);
+        toggle(bx + 3 * (qw + 4), by, bw - 3 * (qw + 4), "Sanciones", c -> c.srvSanction, c -> c.srvSanction = !c.srvSanction);
+    }
+
+    /** A label and one small chip per name; clicking a chip removes it. Returns the y below. */
+    private int nameChips(int bx, int by, int bw, String title, java.util.List<String> names,
+                          java.util.function.Consumer<String> remove, String tip) {
+        labels.add(new Object[]{title + (names.isEmpty() ? ": ninguno" : ""), bx, by + 3, Theme.MUTED});
+        int lw = 74;
+        int cx = bx + lw;
+        int cy = by;
+        int rows = 1;
+        for (int i = 0; i < names.size(); i++) {
+            String n = names.get(i);
+            String label = n + " ✕";
+            int w = textRenderer.getWidth(label) + 10;
+            if (cx + w > bx + bw) {
+                if (rows == 2) {
+                    labels.add(new Object[]{"+" + (names.size() - i), cx, cy + 3, Theme.FAINT});
+                    break;
+                }
+                rows++;
+                cx = bx + lw;
+                cy += 16;
+            }
+            addDrawableChild(new UiButton(cx, cy, w, 14, label, UiButton.Style.NORMAL, () -> {
+                remove.accept(n);
+                save();
+            })).tooltip(tip);
+            cx += w + 3;
+        }
+        return cy + 18;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        if (capturingMod) {
+            capturingMod = false;
+            ModConfig cfg = ModConfig.get();
+            if (key == 259) {
+                cfg.wheelMod = 0;
+            } else if (key == 341 || key == 345) {
+                cfg.wheelMod = 1;
+            } else if (key == 342 || key == 346) {
+                cfg.wheelMod = 2;
+            } else if (key == 340 || key == 344) {
+                cfg.wheelMod = 3;
+            } else if (key != 256 && key != cfg.wheelKey) {
+                cfg.wheelMod = key;
+            }
+            save();
+            return true;
+        }
+        if (capturing) {
+            capturing = false;
+            ModConfig cfg = ModConfig.get();
+            // Esc cancels; any other key (not the first key of the combination) is taken.
+            if (key != 256 && key != cfg.wheelMod) {
+                cfg.wheelKey = key;
+            }
+            save();
+            return true;
+        }
+        if (!(getFocused() instanceof net.minecraft.client.gui.widget.TextFieldWidget)
+                && chatutilities.fabric.ChatUtilitiesFabric.configKeyPressed(key, scan)) {
+            // Same key that opened it: closes everything.
+            persist();
+            client.setScreen(null);
+            return true;
+        }
+        if (allowField != null && allowField.isFocused() && (key == 257 || key == 335)) {
+            String n = allowField.getText().strip();
+            if (!n.isEmpty() && !chatutilities.core.chat.Blocks.allowed(n)) {
+                chatutilities.core.chat.Blocks.toggleAllowed(n);
+            }
+            save();
+            return true;
+        }
+        return super.keyPressed(key, scan, modifiers);
     }
 
     /**
@@ -595,19 +832,23 @@ public class ConfigScreen extends ScaledScreen {
     }
 
     private void button(int x, int y, int w, String label, Runnable change) {
-        addDrawableChild(new UiButton(x, y, w, 18, label, UiButton.Style.NORMAL, () -> {
+        UiButton b = addDrawableChild(new UiButton(x, y, w, 18, label, UiButton.Style.NORMAL, () -> {
             change.run();
             save();
         }));
+        if (label.startsWith("Clan: ")) {
+            b.tooltip("Junto al chat: el visor del clan sigue al chat de Minecraft.\nPosición libre: lo colocas con Mover avisos.");
+        }
     }
 
     private void toggle(int x, int y, int w, String label, Function<ModConfig, Boolean> get, Consumer<ModConfig> flip) {
         boolean on = get.apply(ModConfig.get());
-        addDrawableChild(new UiButton(x, y, w, 18, label + ": " + (on ? "Sí" : "No"),
+        String text = textRenderer.getWidth(label + ": " + (on ? "Sí" : "No")) > w - 8 ? label : label + ": " + (on ? "Sí" : "No");
+        addDrawableChild(new UiButton(x, y, w, 18, text,
                 on ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
             flip.accept(ModConfig.get());
             save();
-        }));
+        })).tooltip(DESC.getOrDefault(label, ""));
     }
 
     private void save() {

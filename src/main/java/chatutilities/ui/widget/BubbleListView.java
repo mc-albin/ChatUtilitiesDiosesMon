@@ -60,11 +60,27 @@ public class BubbleListView {
     private int total;
     private String emptyText = "";
 
+    /** Real bounds; x, y, w, h are the list's own ones while the chat text size is not 1. */
+    private int rx;
+    private int ry;
+    private int rw;
+    private int rh;
+    private float sc = 1f;
+
     public void setBounds(int x, int y, int w, int h) {
-        this.x = x;
-        this.y = y;
-        this.w = w;
-        this.h = h;
+        this.x = this.rx = x;
+        this.y = this.ry = y;
+        this.w = this.rw = w;
+        this.h = this.rh = h;
+        sc = 1f;
+    }
+
+    private double lx(double mx) {
+        return sc == 1f ? mx : (mx - rx) / sc;
+    }
+
+    private double ly(double my) {
+        return sc == 1f ? my : (my - ry) / sc;
     }
 
     public void setEmptyText(String text) {
@@ -89,7 +105,40 @@ public class BubbleListView {
     }
 
     public void render(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries) {
-        int maxText = Math.max(40, (int) (w * 0.68f) - PAD * 2);
+        float s = chatutilities.core.config.ModConfig.get().chatTextScale;
+        sc = s;
+        if (s == 1f) {
+            x = rx;
+            y = ry;
+            w = rw;
+            h = rh;
+            renderInner(c, tr, key, entries);
+            return;
+        }
+        x = 0;
+        y = 0;
+        w = Math.round(rw / s);
+        h = Math.round(rh / s);
+        int realX = mouseX;
+        int realY = mouseY;
+        mouseX = realX == Integer.MIN_VALUE ? realX : (int) Math.floor((realX - rx) / s);
+        mouseY = realY == Integer.MIN_VALUE ? realY : (int) Math.floor((realY - ry) / s);
+        c.getMatrices().push();
+        c.getMatrices().translate(rx, ry, 0);
+        c.getMatrices().scale(s, s, 1f);
+        try {
+            renderInner(c, tr, key * 31 + Float.floatToIntBits(s), entries);
+        } finally {
+            c.getMatrices().pop();
+            mouseX = realX;
+            mouseY = realY;
+        }
+    }
+
+    private void renderInner(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries) {
+        // Room left for the time beside the bubble, so it is never cut on narrow panels.
+        int timeRoom = tr.getWidth("00/00 00:00") + 10;
+        int maxText = Math.max(40, Math.min((int) (w * 0.68f), w - timeRoom - 6) - PAD * 2);
         key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
         key = key * 1_000_003L + chatutilities.core.pokemon.PokeShares.version();
         if (key != cacheKey || w != cacheWidth) {
@@ -133,7 +182,7 @@ public class BubbleListView {
         }
         int max = Math.max(0, total - h + 4);
         scroll = Math.max(0, Math.min(scroll, max));
-        Theme.scissor(c, x, y, x + w, y + h);
+        Theme.scissor(c, rx, ry, rx + rw, ry + rh);
         replyBtn = null;
         replyEntry = null;
         hoverEntry = null;
@@ -164,6 +213,8 @@ public class BubbleListView {
 
     /** Click on the "↓ Bajar" button: back to the newest message. */
     public boolean clickJump(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
         if (jump == null || mx < jump[0] || mx >= jump[0] + jump[2] || my < jump[1] || my >= jump[1] + jump[3]) {
             return false;
         }
@@ -223,6 +274,8 @@ public class BubbleListView {
 
     /** Click on the "↩" beside a bubble (or on the bubble itself): the message to answer, or null. */
     public ChatEntry replyAt(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
         int[] r = replyBtn;
         return r != null && mx >= r[0] - 2 && mx < r[0] + r[2] + 2 && my >= r[1] - 2 && my < r[1] + r[3] + 2
                 ? replyEntry : null;
@@ -252,6 +305,8 @@ public class BubbleListView {
 
     /** Click on a shared Pokémon: its message, or null. */
     public ChatEntry cardAt(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
         for (int i = 0; i < cardRects.size(); i++) {
             int[] r = cardRects.get(i);
             if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3] && my >= y && my < y + h) {
@@ -263,6 +318,8 @@ public class BubbleListView {
 
     /** Message row under the mouse, or null. */
     public ChatEntry entryAt(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
         return mx >= x && mx < x + w && my >= y && my < y + h ? hoverEntry : null;
     }
 
@@ -275,7 +332,9 @@ public class BubbleListView {
     }
 
     public boolean contains(double mx, double my) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+        double a = lx(mx);
+        double b = ly(my);
+        return a >= x && a < x + w && b >= y && b < y + h;
     }
 
     public boolean scroll(double mx, double my, double amount) {

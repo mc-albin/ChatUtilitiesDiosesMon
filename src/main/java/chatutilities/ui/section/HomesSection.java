@@ -44,6 +44,8 @@ public class HomesSection extends Section {
     /** Category shown, as an index into the config list; -1 shows every home. */
     private int cat = -1;
     private boolean editing;
+    /** Edit mode: cards are dragged to reorder and their icon can be changed; no teleport on click. */
+    private boolean arranging;
     private UiField nameField;
     private final List<int[]> cards = new ArrayList<>();
     private final List<String> cardCommands = new ArrayList<>();
@@ -153,10 +155,21 @@ public class HomesSection extends Section {
         }
         add(new UiButton(x + w - 18, y + 2, 18, CHIP_H, "↻", UiButton.Style.NORMAL, () -> refresh(true))
                 .tooltip("Actualizar"));
-        search(x + w - 150, 106);
-        if (hc != null) {
-            add(new UiButton(x + w - 40, y + 2, 18, CHIP_H, "✎", UiButton.Style.NORMAL, this::startEdit)
-                    .tooltip("Editar categoría"));
+        add(new UiButton(x + w - 64, y + 2, 44, CHIP_H, arranging ? "Listo" : "Editar",
+                arranging ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
+                    arranging = !arranging;
+                    screen.relayout();
+                }).tooltip(arranging ? "Terminar de editar" : "Ordenar los homes y cambiar sus íconos"));
+        // In a narrow panel the search box goes and Back takes its place.
+        boolean wide = w >= 400;
+        if (wide) {
+            search(x + w - 196, 106);
+        } else {
+            query = "";
+        }
+        if (hc != null && !arranging) {
+            add(new UiButton(x + w - 86, y + 2, 20, CHIP_H, "✎", UiButton.Style.NORMAL, this::startEdit)
+                    .tooltip("Elegir los homes de esta categoría"));
         }
         if (names[tab] == null && !waiting[tab]) {
             refresh(false);
@@ -166,6 +179,7 @@ public class HomesSection extends Section {
     private void startEdit() {
         if (category() != null) {
             editing = true;
+            arranging = false;
             screen.relayout();
         }
     }
@@ -174,6 +188,7 @@ public class HomesSection extends Section {
         cats().add(new ModConfig.HomeCategory("", tab));
         cat = cats().size() - 1;
         editing = true;
+        arranging = false;
         scroll = 0;
         ModConfig.save();
         screen.relayout();
@@ -238,7 +253,46 @@ public class HomesSection extends Section {
 
     /** Asks the server for the names it suggests after the command (Tab completion). */
     private void refresh(boolean force) {
-        int t = tab;
+        fetch(tab, force);
+    }
+
+    /** Homes of a tab for the quick wheel: saved clan homes, then the server's (asked if needed). */
+    public static List<String> homesFor(int t) {
+        if (!exists(t)) {
+            return List.of();
+        }
+        fetch(t, false);
+        List<String> out = new ArrayList<>();
+        if (t == 1) {
+            out.addAll(ModConfig.get().clanHomes);
+        }
+        if (names[t] != null) {
+            for (String n : names[t]) {
+                if (!out.contains(n)) {
+                    out.add(n);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The home command exists on this server (0: homes, 1: clan homes). */
+    public static boolean available(int t) {
+        return exists(t);
+    }
+
+    /** Command that takes you to a home. */
+    public static String command(int t, String home) {
+        return base(t) + " " + home;
+    }
+
+    /** The icon chosen for a home, or the usual one. */
+    public static ItemStack homeIcon(int t, String home) {
+        return chatutilities.ui.IconPickerScreen.icon((t == 0 ? "home:" : "clan:") + home,
+                new ItemStack(t == 0 ? Items.RED_BED : Items.WHITE_BANNER));
+    }
+
+    private static void fetch(int t, boolean force) {
         long now = System.currentTimeMillis();
         if (waiting[t] && now - askedAt[t] < TIMEOUT_MS || !force && now - askedAt[t] < MIN_REFRESH_MS) {
             return;
@@ -288,8 +342,22 @@ public class HomesSection extends Section {
     }
 
     /** Every home of the tab: the saved clan homes, then the ones the server suggests. */
+    /** The "Volver atrás" card: moves and changes icon like a home. */
+    private static final String BACK = "@back";
+
+    private String cardLabel(String n) {
+        return BACK.equals(n) ? "Volver atrás" : n;
+    }
+
+    private String cardCommand(String n) {
+        return BACK.equals(n) ? "back" : base(tab) + " " + n;
+    }
+
     private List<String> allHomes() {
         List<String> all = new ArrayList<>();
+        if (tab == 0 && ServerCommands.usable("back")) {
+            all.add(BACK);
+        }
         if (tab == 1) {
             all.addAll(ModConfig.get().clanHomes);
         }
@@ -301,13 +369,26 @@ public class HomesSection extends Section {
                 }
             }
         }
+        // The player's own order first; new homes keep the server's place after them.
+        List<String> order = ModConfig.get().homeOrder.get(orderKey());
+        if (order != null && !order.isEmpty()) {
+            List<String> before = new ArrayList<>(all);
+            all.sort(java.util.Comparator.comparingInt(n -> {
+                int i = order.indexOf(n);
+                return i >= 0 ? i : order.size() + before.indexOf(n);
+            }));
+        }
         return all;
+    }
+
+    private String orderKey() {
+        return tab == 0 ? "home" : "clan";
     }
 
     /** Category chips ("Todos", the player's own, "+"), wrapping onto more rows; returns the bottom. */
     private int drawChips(DrawContext c, int mouseX, int mouseY) {
         chips.clear();
-        int right = x + w - 156;
+        int right = x + w - (w >= 400 ? 202 : 94);
         int cx = x;
         int cy = y + 2;
         List<int[]> wanted = new ArrayList<>();
@@ -370,14 +451,14 @@ public class HomesSection extends Section {
         List<String[]> items = new ArrayList<>();
         if (hc != null && !editing) {
             for (String n : hc.homes) {
-                items.add(new String[]{n, base(tab) + " " + n, n});
+                items.add(new String[]{cardLabel(n), cardCommand(n), n});
             }
         } else {
             if (tab == 1 && !editing) {
                 items.add(new String[]{"Menú del clan", "clan home", null});
             }
             for (String n : allHomes()) {
-                items.add(new String[]{n, base(tab) + " " + n, n});
+                items.add(new String[]{cardLabel(n), cardCommand(n), n});
             }
             if (tab == 0 && !editing && list != null && list.isEmpty()) {
                 items.add(new String[]{"Home", "home", null});
@@ -416,12 +497,12 @@ public class HomesSection extends Section {
             Theme.box(c, cx, cy, cw, CARD_H, Theme.R_CARD, fill, border);
             if (!lifted) {
                 int ix = cx + (cw - 16) / 2;
-                boolean onIcon = home != null && !editing && dragFrom < 0
+                boolean onIcon = home != null && arranging && dragFrom < 0
                         && mouseX >= ix - 2 && mouseX < ix + 18 && mouseY >= cy + 3 && mouseY < cy + 23;
                 if (onIcon) {
                     Theme.box(c, ix - 2, cy + 3, 20, 20, 3, Theme.SELECT, Theme.withAlpha(Theme.ACCENT, 0xC0));
                 }
-                c.drawItem(iconOf(home, icon), ix, cy + 5);
+                c.drawItem(iconOf(home, BACK.equals(home) ? new ItemStack(Items.RECOVERY_COMPASS) : icon), ix, cy + 5);
                 String name = tr.trimToWidth(items.get(i)[0], cw - 8);
                 c.drawText(tr, name, cx + (cw - tr.getWidth(name)) / 2, cy + 25,
                         picked ? Theme.ACCENT : hover ? Theme.BRIGHT : Theme.TEXT, false);
@@ -437,13 +518,13 @@ public class HomesSection extends Section {
             cardHomes.add(home);
         }
         if (hc != null && !editing && items.isEmpty() && query.isBlank()) {
-            c.drawText(tr, "Categoría vacía: pulsa ✎ para elegir sus homes.", x + 2, top + 4, Theme.FAINT, false);
-        } else if (hc != null && !editing && items.size() > 1) {
-            String hint = "Clic derecho y arrastra para ordenar";
-            c.drawText(tr, hint, x + w - tr.getWidth(hint), y + h - 9, Theme.FAINT, false);
+            wrap(c, "Categoría vacía: pulsa ✎ para elegir sus homes.", x + 2, top + 4, w - 4, Theme.FAINT);
+        } else if (arranging && !items.isEmpty()) {
+            String hint = tr.trimToWidth("Arrastra para ordenar · Clic en el ícono para cambiarlo", w);
+            c.drawText(tr, hint, x + w - tr.getWidth(hint), y + h - 9, Theme.ACCENT, false);
         }
         if (editing && items.isEmpty() && query.isBlank()) {
-            c.drawText(tr, "No hay homes que elegir todavía.", x + 2, top + 4, Theme.FAINT, false);
+            wrap(c, "No hay homes que elegir todavía.", x + 2, top + 4, w - 4, Theme.FAINT);
         }
         if (dragFrom >= 0 && dragMoved && dragFrom < items.size()) {
             // The card follows the mouse while it is dragged.
@@ -462,11 +543,10 @@ public class HomesSection extends Section {
             String wait = "Cargando…";
             c.drawText(tr, wait, x + w - 46 - tr.getWidth(wait), y + h - 9, Theme.FAINT, false);
         } else if (!editing && hc == null && tab == 0 && list.isEmpty()) {
-            c.drawText(tr, "El servidor no sugiere homes guardados.", x + 2, y + h - 10, Theme.FAINT, false);
+            line(c, "El servidor no sugiere homes guardados.", x + 2, y + h - 10, w - 4, Theme.FAINT);
         }
         if (tab == 1 && saved.isEmpty() && !editing && hc == null) {
-            c.drawText(tr, "Abre los hogares del clan y pasa sus p\u00e1ginas: quedar\u00e1n aqu\u00ed.", x + 2, y + h - 10,
-                    Theme.FAINT, false);
+            line(c, "Abre los hogares del clan y pasa sus p\u00e1ginas: quedar\u00e1n aqu\u00ed.", x + 2, y + h - 10, w - 4, Theme.FAINT);
         }
         if (rows > visibleRows) {
             int trackH = y + h - top;
@@ -519,20 +599,23 @@ public class HomesSection extends Section {
             }
             String home = cardHomes.get(i);
             int ix = r[0] + (r[2] - 16) / 2;
-            if (button == 0 && home != null && mx >= ix - 2 && mx < ix + 18 && my >= r[1] + 3 && my < r[1] + 23) {
-                mc.setScreen(new chatutilities.ui.IconPickerScreen(mc.currentScreen, iconKey(home), home));
-                return true;
-            }
-            if (button == 0) {
-                go(cardCommands.get(i));
-                return true;
-            }
-            if (button == 1 && hc != null && !editing) {
+            if (arranging) {
+                if (button == 0 && home != null && mx >= ix - 2 && mx < ix + 18 && my >= r[1] + 3 && my < r[1] + 23) {
+                    mc.setScreen(new chatutilities.ui.IconPickerScreen(mc.currentScreen, iconKey(home), home));
+                    return true;
+                }
+                if (home == null) {
+                    return true;
+                }
                 dragFrom = r[4];
                 dragHome = cardHomes.get(i);
                 dragX = mx;
                 dragY = my;
                 dragMoved = false;
+                return true;
+            }
+            if (button == 0) {
+                go(cardCommands.get(i));
                 return true;
             }
         }
@@ -562,8 +645,10 @@ public class HomesSection extends Section {
         dragFrom = -1;
         dragMoved = false;
         ModConfig.HomeCategory hc = category();
-        from = hc == null || dragHome == null ? -1 : hc.homes.indexOf(dragHome);
-        if (!moved || hc == null || from < 0) {
+        // In a category its own list is reordered; in "Todos" the player's saved order.
+        List<String> target = hc != null ? hc.homes : allHomes();
+        from = dragHome == null ? -1 : target.indexOf(dragHome);
+        if (!moved || from < 0) {
             return true;
         }
         // Cards may be filtered by the search: work with the home names, not the card slots.
@@ -571,16 +656,19 @@ public class HomesSection extends Section {
         for (int i = 0; i < cards.size(); i++) {
             int[] r = cards.get(i);
             if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
-                to = hc.homes.indexOf(cardHomes.get(i));
+                to = target.indexOf(cardHomes.get(i));
             }
         }
         if (to < 0) {
             int[] last = cards.isEmpty() ? null : cards.get(cards.size() - 1);
-            to = last != null && my > last[1] ? hc.homes.size() - 1 : -1;
+            to = last != null && my > last[1] ? target.size() - 1 : -1;
         }
         if (to >= 0 && to != from) {
-            String home = hc.homes.remove(from);
-            hc.homes.add(Math.min(to, hc.homes.size()), home);
+            String home = target.remove(from);
+            target.add(Math.min(to, target.size()), home);
+            if (hc == null) {
+                ModConfig.get().homeOrder.put(orderKey(), new ArrayList<>(target));
+            }
             ModConfig.save();
         }
         return true;

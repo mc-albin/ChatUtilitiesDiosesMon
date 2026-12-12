@@ -39,6 +39,43 @@ public final class Protections {
     private Protections() {
     }
 
+    /** "(!) Has sido añadido como miembro a la protección CIERVO2775 por GeraSyl." (verified in logs) */
+    private static final Pattern ADDED = Pattern.compile(
+            "(?i)^(?:\\(!\\)\\s*)?Has sido a[ñn]adid[oa] como miembro a la protecci[óo]n\\s+(\\S+?)\\s+por\\s+([A-Za-z0-9_]{3,16})\\.?$");
+    /** "(!) Has sido ascendido a dueño en la protección ZINC2810 por ToxicWafflee." (verified in logs) */
+    private static final Pattern PROMOTED = Pattern.compile(
+            "(?i)^(?:\\(!\\)\\s*)?Has sido ascendid[oa] a\\s+(\\S+)\\s+en la protecci[óo]n\\s+(\\S+?)\\s+por\\s+([A-Za-z0-9_]{3,16})\\.?$");
+    /** Removal: the exact line has not been seen yet, so any "Has sido eliminado/expulsado/... de la protección". */
+    private static final Pattern REMOVED = Pattern.compile(
+            "(?i)^(?:\\(!\\)\\s*)?Has sido (?:eliminad|expulsad|quitad|removid|sacad)[oa]\\s+(?:como miembro\\s+)?de la protecci[óo]n\\s*(\\S*?)(?:\\s+por\\s+([A-Za-z0-9_]{3,16}))?\\.?$");
+
+    private static void membershipNotice(String line) {
+        Matcher m = ADDED.matcher(line);
+        if (m.matches()) {
+            chatutilities.core.Notices.push(chatutilities.core.Notices.Kind.PROTECTION, "TE AGREGARON A UNA PROTECCIÓN",
+                    m.group(2) + " te añadió como miembro de " + alias(m.group(1)));
+            return;
+        }
+        m = PROMOTED.matcher(line);
+        if (m.matches()) {
+            chatutilities.core.Notices.push(chatutilities.core.Notices.Kind.PROTECTION, "PROTECCIÓN · ASCENSO",
+                    m.group(3) + " te hizo " + m.group(1).toLowerCase(Locale.ROOT) + " en " + alias(m.group(2)));
+            return;
+        }
+        m = REMOVED.matcher(line);
+        if (m.matches()) {
+            String id = m.group(1) == null ? "" : m.group(1);
+            String by = m.group(2) == null ? "" : m.group(2);
+            chatutilities.core.Notices.push(chatutilities.core.Notices.Kind.PROTECTION, "TE QUITARON DE UNA PROTECCIÓN",
+                    (by.isEmpty() ? "Ya no eres miembro" : by + " te quitó") + (id.isEmpty() ? "" : " de " + alias(id)));
+        }
+    }
+
+    private static String alias(String id) {
+        String a = chatutilities.core.config.ModConfig.get().protAliases.get(id.toUpperCase(Locale.ROOT));
+        return a == null || a.isBlank() ? id : a + " (" + id + ")";
+    }
+
     private static List<Entry> list;
     private static long listAt;
     private static long listWaitUntil;
@@ -143,6 +180,7 @@ public final class Protections {
         if (line.contains("»")) {
             return;
         }
+        membershipNotice(line);
         if (now < listWaitUntil) {
             String up = line.toUpperCase(Locale.ROOT);
             if (up.startsWith("MIS PROTECCIONES")) {

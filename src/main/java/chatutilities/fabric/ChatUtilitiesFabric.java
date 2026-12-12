@@ -29,6 +29,19 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
 
     private static KeyBinding panelKey;
     private static KeyBinding configKey;
+    private static KeyBinding homesKey;
+
+    /** The panel keys (panel, homes, clan homes): pressed again inside the panel, they close it. */
+    public static boolean panelKeyPressed(int key, int scan) {
+        return panelKey != null && panelKey.matchesKey(key, scan) || homesKey != null && homesKey.matchesKey(key, scan)
+                || clanHomesKey != null && clanHomesKey.matchesKey(key, scan);
+    }
+
+    /** The settings key: pressed again inside the settings or the HUD editor, it closes them. */
+    public static boolean configKeyPressed(int key, int scan) {
+        return configKey != null && configKey.matchesKey(key, scan);
+    }
+    private static KeyBinding clanHomesKey;
 
     @Override
     public void onInitializeClient() {
@@ -41,6 +54,11 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
                 InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H, CATEGORY));
         configKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chatutilitiesdiosesmon.config",
                 InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
+        // Unbound by default: each player picks a key if they want one.
+        homesKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chatutilitiesdiosesmon.homes",
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
+        clanHomesKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chatutilitiesdiosesmon.clanhomes",
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
         HudOverlay.setPanelKey(panelKey);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             safe(ChatUtilitiesCore::shutdown);
@@ -49,11 +67,22 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
         chatutilities.core.update.Updater.checkAsync();
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
-            if (overlay || !ModConfig.get().hideClanInVanilla || message == null) {
+            if (overlay || message == null) {
                 return true;
             }
-            return !MessageClassifier.isClan(ChatText.clean(message.getString()));
+            String clean = ChatText.clean(message.getString());
+            try {
+                // Ignored players and blocked private messages stay out of Minecraft's chat too.
+                if (chatutilities.core.chat.Blocks.hidden(MessageClassifier.classify(clean, ChatUtilitiesCore.self()))) {
+                    return false;
+                }
+            } catch (RuntimeException ignored) {
+                // never lose a message because of the filter
+            }
+            return !ModConfig.get().hideClanInVanilla || !MessageClassifier.isClan(clean);
         });
+        ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, params, time) ->
+                sender == null || !chatutilities.core.chat.Blocks.ignored(sender.getName()));
         // GAME fires when the message is shown, GAME_CANCELED when any mod hid it: log both.
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (!overlay) {
@@ -84,9 +113,28 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ChatUtilitiesCore.tick();
             chatutilities.core.friends.ModPresence.tick(client.world != null);
+            boolean wheel = wheelPressed(client);
             while (panelKey.wasPressed()) {
-                if (client.player != null && client.currentScreen == null) {
+                // The quick menu's combination may use the panel's key: then only the menu opens. Holding the
+                // modifier alone (Ctrl to sprint) never blocks the panel.
+                boolean sameKey = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.getBoundKeyOf(panelKey).getCode()
+                        == ModConfig.get().wheelKey;
+                if (client.player != null && client.currentScreen == null && !wheel
+                        && !(sameKey && ModConfig.get().wheelMod != 0 && wheelModifierDown(client))) {
                     client.setScreen(MainPanelScreen.openFromKey(panelKey));
+                }
+            }
+            if (wheel && client.player != null && client.currentScreen == null) {
+                client.setScreen(new chatutilities.ui.QuickWheelScreen(chatutilities.ui.QuickWheelScreen.lookedAtPlayer()));
+            }
+            while (homesKey.wasPressed()) {
+                if (client.player != null && client.currentScreen == null) {
+                    client.setScreen(MainPanelScreen.openSection("homes", 0));
+                }
+            }
+            while (clanHomesKey.wasPressed()) {
+                if (client.player != null && client.currentScreen == null) {
+                    client.setScreen(MainPanelScreen.openSection("homes", 1));
                 }
             }
             while (configKey.wasPressed()) {
@@ -98,6 +146,44 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
 
         HudRenderCallback.EVENT.register((context, tickCounter) -> safe(() -> HudOverlay.render(context, tickCounter.getTickDelta(false))));
         LOG.info("ChatUtilitiesDiosesMon cargado.");
+    }
+
+    private static boolean wheelWasDown;
+
+    /** The wheel was closed with its own key: that press must not open it again. */
+    public static void wheelClosedByKey() {
+        wheelWasDown = true;
+    }
+
+    /** True on the tick the quick menu's key combination is pressed (no screen open). */
+    private static boolean wheelPressed(net.minecraft.client.MinecraftClient client) {
+        long window = client.getWindow().getHandle();
+        int key = ModConfig.get().wheelKey;
+        boolean down = key > 0 && held(window, key) && wheelModifierDown(client);
+        boolean pressed = down && !wheelWasDown && client.currentScreen == null;
+        wheelWasDown = down;
+        return pressed;
+    }
+
+    /** The modifier chosen for the quick menu is held (always true when none is chosen). */
+    private static boolean wheelModifierDown(net.minecraft.client.MinecraftClient client) {
+        long w = client.getWindow().getHandle();
+        return switch (ModConfig.get().wheelMod) {
+            case 1 -> InputUtil.isKeyPressed(w, GLFW.GLFW_KEY_LEFT_CONTROL) || InputUtil.isKeyPressed(w, GLFW.GLFW_KEY_RIGHT_CONTROL);
+            case 2 -> InputUtil.isKeyPressed(w, GLFW.GLFW_KEY_LEFT_ALT) || InputUtil.isKeyPressed(w, GLFW.GLFW_KEY_RIGHT_ALT);
+            case 3 -> InputUtil.isKeyPressed(w, GLFW.GLFW_KEY_LEFT_SHIFT) || InputUtil.isKeyPressed(w, GLFW.GLFW_KEY_RIGHT_SHIFT);
+            case 0 -> true;
+            // Any other key chosen as the first key of the combination.
+            default -> held(w, ModConfig.get().wheelMod);
+        };
+    }
+
+    /** A keyboard key, or a mouse button when the code is MOUSE_BASE or more, is held. */
+    private static boolean held(long window, int code) {
+        if (code >= ModConfig.MOUSE_BASE) {
+            return GLFW.glfwGetMouseButton(window, code - ModConfig.MOUSE_BASE) == GLFW.GLFW_PRESS;
+        }
+        return InputUtil.isKeyPressed(window, code);
     }
 
     private static void safe(Runnable r) {

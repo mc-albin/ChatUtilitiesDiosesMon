@@ -63,11 +63,37 @@ public class MessageListView {
         this.emptyText = emptyText;
     }
 
+    /** Real bounds on screen; x, y, w, h are the logical ones while the text size is not 1. */
+    private int rx;
+    private int ry;
+    private int rw;
+    private int rh;
+    private float sc = 1f;
+    private int ox;
+    private int oy;
+
     public void setBounds(int x, int y, int w, int h) {
-        this.x = x;
-        this.y = y;
-        this.w = w;
-        this.h = h;
+        this.x = this.rx = x;
+        this.y = this.ry = y;
+        this.w = this.rw = w;
+        this.h = this.rh = h;
+        sc = 1f;
+        ox = 0;
+        oy = 0;
+    }
+
+    /** Screen x to the list's own coordinates (they differ when the chat text size is changed). */
+    private double lx(double mx) {
+        return sc == 1f ? mx : (mx - ox) / sc;
+    }
+
+    private double ly(double my) {
+        return sc == 1f ? my : (my - oy) / sc;
+    }
+
+    /** Clip rectangle given in the list's own coordinates. */
+    private void scis(DrawContext c, int x1, int y1, int x2, int y2) {
+        Theme.scissor(c, Math.round(ox + x1 * sc), Math.round(oy + y1 * sc), Math.round(ox + x2 * sc), Math.round(oy + y2 * sc));
     }
 
     /** Text shown when the list is empty; empty string shows nothing. */
@@ -93,6 +119,39 @@ public class MessageListView {
 
     /** Same, underlining the author's name under the mouse (right click opens its menu). */
     public void render(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries, int mouseX, int mouseY) {
+        float s = chatutilities.core.config.ModConfig.get().chatTextScale;
+        if (s == 1f) {
+            sc = 1f;
+            ox = 0;
+            oy = 0;
+            x = rx;
+            y = ry;
+            w = rw;
+            h = rh;
+            renderInner(c, tr, key, entries, mouseX, mouseY);
+            return;
+        }
+        // Bigger or smaller text: draw in a scaled space with its own (logical) bounds.
+        sc = s;
+        ox = rx;
+        oy = ry;
+        x = 0;
+        y = 0;
+        w = Math.round(rw / s);
+        h = Math.round(rh / s);
+        int lmx = mouseX == Integer.MIN_VALUE ? mouseX : (int) Math.floor((mouseX - rx) / s);
+        int lmy = mouseY == Integer.MIN_VALUE ? mouseY : (int) Math.floor((mouseY - ry) / s);
+        c.getMatrices().push();
+        c.getMatrices().translate(rx, ry, 0);
+        c.getMatrices().scale(s, s, 1f);
+        try {
+            renderInner(c, tr, key * 31 + Float.floatToIntBits(s), entries, lmx, lmy);
+        } finally {
+            c.getMatrices().pop();
+        }
+    }
+
+    private void renderInner(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries, int mouseX, int mouseY) {
         // Borderless: the panel background is the only surface.
         int textWidth = w - 12;
         key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
@@ -170,13 +229,13 @@ public class MessageListView {
         scroll = Math.max(0, Math.min(scroll, max));
         int start = Math.max(0, lines.size() - visible - scroll);
         int end = Math.min(lines.size(), start + visible);
-        Theme.scissor(c, x + 1, y + 2, x + w - 1, y + h - 2);
+        scis(c, x + 1, y + 2, x + w - 1, y + h - 2);
         int ly = y + h - 3 - (end - start) * LINE;
         shownStart = start;
         shownEnd = end;
         shownTop = ly;
         int hovered = nameLineAt(mouseX, mouseY);
-        int hoverLine = contains(mouseX, mouseY) && mouseY >= ly ? start + (mouseY - ly) / LINE : -1;
+        int hoverLine = in(mouseX, mouseY) && mouseY >= ly ? start + (mouseY - ly) / LINE : -1;
         ChatEntry hoverEntry = hoverLine >= start && hoverLine < end ? lineEntries.get(hoverLine) : null;
         replyBtn = null;
         replyEntry = null;
@@ -322,6 +381,8 @@ public class MessageListView {
 
     /** Click on a shared Pokémon: its message, or null. */
     public ChatEntry cardAt(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
         for (int i = 0; i < cardRects.size(); i++) {
             int[] r = cardRects.get(i);
             if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3] && my >= y && my < y + h) {
@@ -383,7 +444,7 @@ public class MessageListView {
 
     /** Index of the visible line whose author name is under the mouse, or -1. */
     private int nameLineAt(double mx, double my) {
-        if (!contains(mx, my) || my < shownTop) {
+        if (!in(mx, my) || my < shownTop) {
             return -1;
         }
         int i = shownStart + (int) ((my - shownTop) / LINE);
@@ -399,7 +460,7 @@ public class MessageListView {
 
     /** The message whose author name is under the mouse, or null. */
     public ChatEntry nameAt(double mx, double my) {
-        int i = nameLineAt(mx, my);
+        int i = nameLineAt(lx(mx), ly(my));
         return i < 0 ? null : lineEntries.get(i);
     }
 
@@ -410,12 +471,16 @@ public class MessageListView {
 
     /** Click on the "↩" of a message: the message to answer, or null. */
     public ChatEntry replyAt(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
         int[] b = replyBtn;
         return b != null && mx >= b[0] && mx < b[0] + b[2] && my >= b[1] && my < b[1] + b[3] ? replyEntry : null;
     }
 
     /** Click on the "↓ Bajar" button: back to the newest message. */
     public boolean clickJump(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
         if (jump == null || mx < jump[0] || mx >= jump[0] + jump[2] || my < jump[1] || my >= jump[1] + jump[3]) {
             return false;
         }
@@ -424,6 +489,11 @@ public class MessageListView {
     }
 
     public boolean contains(double mx, double my) {
+        return in(lx(mx), ly(my));
+    }
+
+    /** Inside, in the list's own coordinates. */
+    private boolean in(double mx, double my) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 

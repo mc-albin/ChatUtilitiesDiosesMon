@@ -193,7 +193,7 @@ public class TeleportSection extends Section {
         c.fill(x, hy + 11, x + w, hy + 12, Theme.BORDER);
         listTop = hy + 16;
         if (shown.isEmpty()) {
-            c.drawText(tr, "No hay solicitudes pendientes.", x + 2, listTop + 4, Theme.FAINT, false);
+            wrap(c, "No hay solicitudes pendientes.", x + 2, listTop + 4, w - 4, Theme.FAINT);
             return;
         }
         int bottom = y + h;

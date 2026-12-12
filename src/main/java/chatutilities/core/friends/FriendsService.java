@@ -278,6 +278,7 @@ public final class FriendsService {
     public static void disconnect() {
         loggedIn = false;
         stop(Status.WAITING);
+        Groups.disconnect();
     }
 
     /** "Reintentar" in the panel. */
@@ -440,6 +441,7 @@ public final class FriendsService {
         socket = w;
         ModPresence.soon();
         IO.execute(() -> chatutilities.core.trade.Trade.refreshNotes(true));
+        IO.execute(Groups::onConnect);
         failures = 0;
         error = "";
         forceRaid = true;
@@ -665,6 +667,50 @@ public final class FriendsService {
                 com.google.gson.JsonElement data = m.get("data");
                 long up = m.has("updated") ? m.get("updated").getAsLong() : 0;
                 mc.execute(() -> chatutilities.core.profile.Profiles.onProfile(name, data, up));
+                scanIn(mc, name, m);
+            }
+            case "scan" -> scanIn(mc, s(m, "name"), m);
+            case "grp.list" -> {
+                if (m.has("groups") && m.get("groups").isJsonArray()) {
+                    com.google.gson.JsonArray a = m.getAsJsonArray("groups");
+                    mc.execute(() -> Groups.onList(a));
+                }
+            }
+            case "grp.made" -> {
+                long id = m.get("id").getAsLong();
+                mc.execute(() -> Groups.onMade(id));
+            }
+            case "grp.inv" -> {
+                String from = s(m, "from");
+                String name = s(m, "name");
+                mc.execute(() -> Groups.onInvite(from, name));
+            }
+            case "grp.msg" -> {
+                long id = m.get("id").getAsLong();
+                long mid = m.get("mid").getAsLong();
+                String from = s(m, "from");
+                long at = m.get("at").getAsLong();
+                JsonObject d = m.getAsJsonObject("d");
+                mc.execute(() -> Groups.onMessage(id, mid, from, at, d));
+            }
+            case "grp.hist" -> {
+                long id = m.get("id").getAsLong();
+                com.google.gson.JsonArray items = m.getAsJsonArray("items");
+                mc.execute(() -> Groups.onHistory(id, items));
+            }
+            case "listing.new" -> {
+                String by = s(m, "by");
+                String k = s(m, "k");
+                String what = s(m, "what");
+                if (!chatutilities.core.chat.Blocks.ignored(by)) {
+                    String line = switch (k) {
+                        case "want" -> by + " busca " + what;
+                        case "service" -> by + " ofrece un servicio" + (what.isEmpty() ? "" : ": " + what);
+                        default -> by + " publicó " + (what.isEmpty() ? "una oferta" : what);
+                    };
+                    mc.execute(() -> chatutilities.core.Notices.push(chatutilities.core.Notices.Kind.LISTING,
+                            "NUEVA OFERTA EN COMERCIO", line));
+                }
             }
             case "profile.ok" -> notice = new Notice("Perfil guardado.", false, System.currentTimeMillis());
             case "info", "err" -> notice = new Notice(s(m, "text"), t.equals("err"), System.currentTimeMillis());
@@ -762,6 +808,11 @@ public final class FriendsService {
         }
     }
 
+    /** Sends any message to the friends server; false when not connected. */
+    public static boolean raw(JsonObject message) {
+        return send(message);
+    }
+
     private static boolean send(JsonObject message) {
         WebSocket w = socket;
         if (w == null) {
@@ -837,6 +888,29 @@ public final class FriendsService {
         }
         IO.execute(() -> sendNow(w, text));
         return true;
+    }
+
+    /** A shared scan in a "profile" or "scan" message: kept when newer than ours. */
+    private static void scanIn(MinecraftClient mc, String name, JsonObject m) {
+        if (name == null || !m.has("scan") || !m.get("scan").isJsonObject()) {
+            return;
+        }
+        JsonObject d = m.getAsJsonObject("scan");
+        long at = m.has("scanAt") ? m.get("scanAt").getAsLong() : 0;
+        mc.execute(() -> chatutilities.core.profile.ScanStats.onShared(name, d, at));
+    }
+
+    /** Shares the numbers of a Pokédex scan of a player, so they and others see them in the profile. */
+    public static void scanPut(String name, JsonObject d) {
+        WebSocket w = socket;
+        if (w == null) {
+            return;
+        }
+        JsonObject o = msg("scan.put");
+        o.addProperty("name", name);
+        o.add("d", d);
+        String text = o.toString();
+        IO.execute(() -> sendNow(w, text));
     }
 
     /** Asks for a player's profile book (answered with "profile"). False when not connected. */

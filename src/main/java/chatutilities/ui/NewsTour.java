@@ -22,26 +22,30 @@ public final class NewsTour {
     }
 
     private static final List<Step> STEPS = List.of(
-            new Step(null, -1, "head", "Tu perfil",
-                    "Tu libro: frase, clan, tu Pokémon favorito, tus 6 mejores y tus especialidades. "
-                            + "Clic para abrirlo. Arrástralo por el borde del panel para cambiarlo de lugar."),
-            new Step("chat", -1, "body", "Fichas de Pokémon e ítems",
-                    "En Privados y en Clan tienes una Poké Ball y un cofre junto a Enviar. Comparte la ficha "
-                            + "de un Pokémon o de un ítem y el otro la abre con un clic."),
-            new Step(null, -1, null, "Quién tiene el mod",
-                    "Los jugadores con el mod llevan su ícono al final del nombre: en Tab, sobre su cabeza y en el "
-                            + "chat del clan. Puedes apagarlo en la configuración."),
-            new Step("trade", 0, "section", "Comercio",
-                    "Un tablero para vender, comprar y ofrecer servicios. Busca, ordena y filtra por tipo, "
-                            + "moneda, nivel, precio, IVs o especialidad."),
-            new Step("trade", 1, "tab", "Publicar",
-                    "Publica un Pokémon, un ítem o un servicio con su precio en Pokédólares, Battle P. o "
-                            + "Safari P. Cada anuncio dura 3 días y lo renuevas en Mis anuncios."),
-            new Step("trade", 3, "tab", "Recados",
-                    "Déjale un recado a quien publicó, aunque no esté conectado. Cada anuncio tiene su propia "
-                            + "conversación y puedes ofrecer un precio al responder."),
+            new Step("chat", -1, "body", "Grupos",
+                    "Chatea con hasta 9 amigos a la vez en la pestaña Grupos. Puedes tener hasta 3 grupos y "
+                            + "los últimos 30 mensajes se guardan 3 días. Ves quién está conectado y puedes responder mensajes."),
+            new Step("chat", -1, "body", "Pestañas a tu gusto",
+                    "Mantén clic derecho en una pestaña del chat y arrástrala para cambiar el orden. La nueva "
+                            + "pestaña Servidor junta tesoros, compras de la tienda, legendarios y sanciones."),
+            new Step(null, -1, "body", "Panel a tu medida",
+                    "Arrastra la esquina de abajo a la derecha para hacer el panel más grande o más pequeño. "
+                            + "Doble clic en la esquina lo deja como estaba. El tamaño de la letra está en Configuración, Chat."),
+            new Step(null, -1, null, "Rueda rápida",
+                    "Pulsa Ctrl+G mirando a un jugador para pedirle TP, pagarle, agregarlo o ver su perfil. "
+                            + "Sin mirar a nadie abre accesos rápidos: con + agregas acciones o un home. Arrastra para "
+                            + "ordenarlas. La tecla, o un botón del ratón, se cambia en Configuración, Chat."),
+            new Step("homes", -1, "body", "Modo editar en Hogares",
+                    "Pulsa Editar para arrastrar los hogares y ordenarlos o cambiar su ícono. Al terminar, pulsa Listo. "
+                            + "En Controles puedes poner una tecla para abrir tus homes o los del clan."),
+            new Step(null, -1, "head", "Perfil con tus números",
+                    "Al escanear a un jugador con la Pokédex, su perfil muestra shinies, legendarios, medallas, combates, "
+                            + "torre y Pokédex. Tus números aparecen cuando alguien con el mod te escanea."),
+            new Step(null, -1, null, "Más cosas",
+                    "Abre todos los huevos con un clic, ignora jugadores desde el menú de su nombre y deja pasar "
+                            + "solo los privados de tus amigos. Hay avisos para ofertas nuevas y protecciones."),
             new Step(null, -1, null, "¡Eso es todo!",
-                    "Disfruta lo nuevo. Si algo no te queda claro, pasa el ratón por encima de los botones."));
+                    "Disfruta lo nuevo. Pasa el ratón por encima de cada opción de la configuración para ver qué hace."));
 
     private static final int BOX_W = 230;
     private static final Identifier ICON = Identifier.of(ChatUtilitiesCore.MOD_ID, "icon.png");

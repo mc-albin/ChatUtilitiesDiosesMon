@@ -19,6 +19,7 @@ import java.util.function.BiConsumer;
  *  [ TPA | TPH ] [  MSG  ]
  *  [  PAGAR    ] [INV. RAID]
  *  [  + AMIGO   ] [ PERFIL  ]
+ *  [  IGNORAR   ] [PERMITIR MSG]
  * </pre>
  * TPA and TPH share one button; while your TP request to that player is waiting it becomes
  * "Cancelar TP".
@@ -35,8 +36,8 @@ public final class NameMenu {
         void raidInvite(String name);
     }
 
-    private static final int W = 150;
-    private static final int H = 86;
+    private static final int W = 164;
+    private static final int H = 106;
     private static final int BTN_H = 16;
 
     private String name;
@@ -65,7 +66,7 @@ public final class NameMenu {
         return (W - 16) / 2;
     }
 
-    /** Button under the mouse: 0 TPA, 1 TPH, 2 MSG, 3 PAGAR, 4 INV. RAID, 5 AMIGO, 6 PERFIL, -1 none. */
+    /** Button under the mouse: 0 TPA, 1 TPH, 2 MSG, 3 PAGAR, 4 INV. RAID, 5 AMIGO, 6 PERFIL, 7 IGNORAR, 8 PERMITIR, -1 none. */
     private int at(double x, double y) {
         int bw = half();
         int left = mx + 6;
@@ -93,6 +94,13 @@ public final class NameMenu {
             }
             if (x >= right && x < right + bw) {
                 return 6;
+            }
+        } else if (y >= r2 + BTN_H + 4 && y < r2 + 2 * BTN_H + 4) {
+            if (x >= left && x < left + bw) {
+                return 7;
+            }
+            if (x >= right && x < right + bw) {
+                return 8;
             }
         }
         return -1;
@@ -133,11 +141,19 @@ public final class NameMenu {
         }
         box(c, tr, right, r0, bw, "MSG", Theme.btn("msg"), hover == 2);
         box(c, tr, left, r1, bw, "PAGAR", Theme.btn("pay"), hover == 3);
-        box(c, tr, right, r1, bw, "INV. RAID", Theme.btn("raid"), hover == 4);
+        boolean canRaid = chatutilities.core.raids.RaidParty.canInvite();
+        box(c, tr, right, r1, bw, "INV. RAID", canRaid ? Theme.btn("raid") : Theme.shade(Theme.btn("raid"), 0.45f), hover == 4 && canRaid);
         boolean friend = FriendsService.isFriend(name);
         box(c, tr, left, r2, bw, friend ? "♥ Amigo" : "+ AMIGO",
                 friend ? Theme.shade(Theme.btn("friend"), 0.6f) : Theme.btn("friend"), hover == 5 && !friend);
         box(c, tr, right, r2, bw, "PERFIL", Theme.btn("profile"), hover == 6);
+        int r3 = r2 + BTN_H + 4;
+        boolean ign = chatutilities.core.chat.Blocks.ignored(name);
+        box(c, tr, left, r3, bw, ign ? "✔ IGNORADO" : "IGNORAR", ign ? Theme.shade(Theme.btn("cancel"), 0.6f) : Theme.btn("cancel"),
+                hover == 7);
+        boolean ok = chatutilities.core.chat.Blocks.allowed(name);
+        box(c, tr, right, r3, bw, ok ? "✔ PERMITIDO" : "PERMITIR MSG", ok ? Theme.shade(Theme.btn("msg"), 0.6f) : Theme.btn("msg"),
+                hover == 8);
         c.getMatrices().pop();
     }
 
@@ -182,6 +198,12 @@ public final class NameMenu {
                 var mc = net.minecraft.client.MinecraftClient.getInstance();
                 mc.setScreen(new chatutilities.ui.ProfileScreen(mc.currentScreen, player));
             }
+            case 7 -> host.status(chatutilities.core.chat.Blocks.toggleIgnore(player)
+                    ? "Ignoraste a " + player + ". Ya no verás sus mensajes." : "Ya no ignoras a " + player + ".",
+                    Theme.MUTED);
+            case 8 -> host.status(chatutilities.core.chat.Blocks.toggleAllowed(player)
+                    ? player + " puede escribirte siempre, aunque bloquees los privados."
+                    : player + " ya no está en tus permitidos.", Theme.MUTED);
             default -> {
                 if (!FriendsService.isFriend(player)) {
                     PlayerActions.addFriend(player, status);

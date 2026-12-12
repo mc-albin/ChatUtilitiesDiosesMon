@@ -21,7 +21,12 @@ public class UiField extends TextFieldWidget {
         this.bh = h;
         setDrawsBackground(false);
         setMaxLength(256);
-        setPlaceholder(Text.literal(placeholder).withColor(Theme.FAINT));
+        // The hint is cut to the box, with "…", so it never runs past the field.
+        String hint = placeholder;
+        if (tr.getWidth(hint) > w - 10) {
+            hint = tr.trimToWidth(hint, Math.max(0, w - 10 - tr.getWidth("…"))).stripTrailing() + "…";
+        }
+        setPlaceholder(Text.literal(hint).withColor(Theme.FAINT));
     }
 
     public int boxX() {
