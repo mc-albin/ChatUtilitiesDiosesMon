@@ -598,20 +598,6 @@ public class ChatSection extends Section {
         return rows;
     }
 
-    /** True when the player is on the server's player list (or the list is not known yet). */
-    private static boolean connected(String name) {
-        List<String> tab = chatutilities.core.players.PlayerDirectory.tabNames();
-        if (tab.isEmpty()) {
-            return true;
-        }
-        for (String n : tab) {
-            if (n.equalsIgnoreCase(name)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /** Opens the Raids tab (key pressed while a raid invitation is open, to accept it). */
     public void openRaids() {
         nameMenu.close();
@@ -701,12 +687,8 @@ public class ChatSection extends Section {
                     status("Primero elige una conversación.", Theme.WARN);
                     return;
                 }
-                if (!connected(target)) {
-                    // Not on the server's player list: the message would be lost. The text stays in the box.
-                    status(target + " no está conectado al servidor.", Theme.DANGER);
-                    ChatUtilitiesCore.notice(ChatUtilitiesCore.QuickKind.INFO, target + " no está conectado");
-                    return;
-                }
+                // No player-list check: players in other worlds of the network are not on the tab list
+                // but still get private messages. The server answers when someone is really offline.
                 ServerCommands.send(ServerCommands.privateCommand() + " " + target + " " + text);
                 bubbles.toBottom();
             }
