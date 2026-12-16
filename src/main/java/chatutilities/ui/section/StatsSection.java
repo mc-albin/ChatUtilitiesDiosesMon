@@ -60,7 +60,7 @@ public class StatsSection extends Section {
 
     @Override
     public List<String> tabs() {
-        return List.of("Baltop", "Tiempo de juego");
+        return List.of("Baltop", "Tiempo de juego", "Legendarios");
     }
 
     @Override
@@ -136,7 +136,7 @@ public class StatsSection extends Section {
             })).tooltip("Página anterior");
             rx -= 20;
             add(new UiButton(rx, y, 16, 16, "↻", UiButton.Style.NORMAL, this::loadTop)).tooltip("Actualizar");
-        } else {
+        } else if (tab == 1) {
             int bw = 70;
             UiField field = add(new UiField(tr, x, y, w - 2 * (bw + 4), 18, "Nombre del jugador…"));
             field.setText(draft);
@@ -173,8 +173,10 @@ public class StatsSection extends Section {
         hits.clear();
         if (tab == 0) {
             renderTop(c, mouseX, mouseY);
-        } else {
+        } else if (tab == 1) {
             renderPlaytime(c, mouseX, mouseY);
+        } else {
+            renderLegends(c, mouseX, mouseY);
         }
         drawStatusBox(c, x + 4, y + h - 12);
     }
@@ -279,8 +281,50 @@ public class StatsSection extends Section {
         return false;
     }
 
+    private int legendScroll;
+
+    /** Every legendary seen since the mod is installed: who caught it, or that it went away. */
+    private void renderLegends(DrawContext c, int mouseX, int mouseY) {
+        List<chatutilities.core.legend.Legends.Entry> list = chatutilities.core.legend.Legends.history();
+        long now = System.currentTimeMillis();
+        if (list.isEmpty()) {
+            c.drawText(tr, "Aún no ha salido ningún legendario.", x + 4, y + 6, Theme.MUTED, false);
+            return;
+        }
+        int rowH = 24;
+        int rows = Math.max(1, (h - 14) / rowH);
+        legendScroll = Math.max(0, Math.min(legendScroll, list.size() - rows));
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+        int ry = y;
+        for (int i = legendScroll; i < list.size() && ry + rowH <= y + h - 12; i++) {
+            chatutilities.core.legend.Legends.Entry e = list.get(i);
+            Theme.box(c, x, ry, w, rowH - 3, Theme.R_CARD, Theme.withAlpha(Theme.BASE, 0x99), Theme.BORDER);
+            c.drawItem(chatutilities.hud.HudOverlay.pokemonIcon(e.pokemon), x + 3, ry + 2);
+            c.drawText(tr, e.pokemon, x + 24, ry + 3, Theme.TEXT, false);
+            String when = java.time.Instant.ofEpochMilli(e.at).atZone(java.time.ZoneId.systemDefault()).format(fmt);
+            c.drawText(tr, tr.trimToWidth((e.biome.isEmpty() ? "" : e.biome + " · ") + when, w / 2 - 28), x + 24, ry + 12, Theme.FAINT, false);
+            String res = e.result(now);
+            int col = switch (e.end) {
+                case CAUGHT -> Theme.SUCCESS;
+                case KILLED -> Theme.DANGER;
+                case GONE -> Theme.MUTED;
+                default -> e.active(now) ? chatutilities.hud.HudOverlay.LEG_COLOR : Theme.FAINT;
+            };
+            int rx = x + w - 6 - tr.getWidth(res);
+            if (!e.by.isEmpty()) {
+                PlayerSkinDrawer.draw(c, PlayerHeads.get(e.by), rx - 12, ry + 6, 8);
+            }
+            c.drawText(tr, res, rx, ry + 7, col, false);
+            ry += rowH;
+        }
+    }
+
     @Override
     public boolean mouseScrolled(double mx, double my, double amount) {
+        if (tab == 2 && mx >= x && mx < x + w && my >= y && my < y + h) {
+            legendScroll = Math.max(0, legendScroll - (int) Math.signum(amount));
+            return true;
+        }
         if (tab == 1 && mx >= x && mx < x + w && my >= y + 24 && my < y + h) {
             playScroll = Math.max(0, playScroll - (int) Math.signum(amount));
             return true;

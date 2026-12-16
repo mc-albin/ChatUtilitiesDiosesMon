@@ -46,7 +46,7 @@ public final class Notifier {
     public enum Category {
         TP("TP"), PRIVATE("Privados"), CLAN("Clan"), RAID_INVITE("Inv. raid"), RAID_POST("Raids"),
         RAID_OFFER("Tiene raid"), TRADE("Comercio"), BREED("Crianza"), EGG("Huevo listo"), LEGEND("Legendario"),
-        NEW_LISTING("Nueva oferta"), PROTECTION("Protecciones"), GROUP("Grupos");
+        NEW_LISTING("Nueva oferta"), PROTECTION("Protecciones"), GROUP("Grupos"), EVENT("Eventos");
 
         public final String label;
 
@@ -74,6 +74,7 @@ public final class Notifier {
             case NEW_LISTING -> Tone.parse(cfg.sounds.get(c.name()), Tone.ORB);
             case PROTECTION -> Tone.parse(cfg.sounds.get(c.name()), Tone.CHIME);
             case GROUP -> Tone.parse(cfg.sounds.get(c.name()), Tone.PLING);
+            case EVENT -> Tone.parse(cfg.sounds.get(c.name()), Tone.CHIME);
         };
     }
 

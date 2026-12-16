@@ -68,6 +68,23 @@ public class UiButton extends ClickableWidget {
         return this;
     }
 
+    /** Player whose head is drawn as the icon (read every frame), or null. */
+    private java.util.function.Supplier<String> head;
+
+    public UiButton head(java.util.function.Supplier<String> name) {
+        this.head = name;
+        return this;
+    }
+
+    private boolean drawHead(DrawContext c, int x, int y) {
+        String n = head == null ? null : head.get();
+        if (n == null || n.isEmpty()) {
+            return false;
+        }
+        net.minecraft.client.gui.PlayerSkinDrawer.draw(c, chatutilities.core.players.PlayerHeads.get(n), x + 2, y + 2, 12);
+        return true;
+    }
+
     public UiButton tint(java.util.function.IntSupplier color) {
         this.tint = color;
         return this;
@@ -99,6 +116,15 @@ public class UiButton extends ClickableWidget {
 
     @Override
     protected void renderWidget(DrawContext c, int mouseX, int mouseY, float delta) {
+        renderBody(c, mouseX, mouseY, delta);
+        // Christmas: a little snow on top of the buttons (not on tabs and section icons).
+        if (style != Style.TAB && style != Style.NAV && width >= 20 && height >= 12 && visible
+                && chatutilities.ui.Xmas.on()) {
+            chatutilities.ui.Xmas.batch(c, () -> chatutilities.ui.Xmas.cap(c, getX(), getY(), width, active ? 235 : 120));
+        }
+    }
+
+    private void renderBody(DrawContext c, int mouseX, int mouseY, float delta) {
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         boolean hover = isHovered() && active;
         if (relief != null) {
@@ -182,6 +208,9 @@ public class UiButton extends ClickableWidget {
             String text = getMessage().getString();
             int contentW = (icon.isEmpty() ? 0 : text.isEmpty() ? 16 : 20) + tr.getWidth(text);
             int cx = x + (width - contentW) / 2;
+            if (head != null && text.isEmpty() && drawHead(c, x + (width - 16) / 2, y + (height - 16) / 2)) {
+                return;
+            }
             if (!icon.isEmpty()) {
                 if (!active || dimmed) {
                     c.setShaderColor(0.45f, 0.45f, 0.45f, 1f);

@@ -93,6 +93,8 @@ public final class ModConfig {
     public boolean friendsEnabled = true;
     /** Your friends see the raid you lead, with a Unirme button. */
     public boolean shareRaid = true;
+    /** "Aparecer desconectado": friends see you offline (the mod icon still shows to everyone). */
+    public boolean appearOffline = false;
     /** Friends server address; empty = the built-in one. */
     public String friendsServer = "";
     /** Panel layout: 0 side bar on the right, 1 quick commands on top and sections at the bottom. */
@@ -127,6 +129,8 @@ public final class ModConfig {
     /** Breeding: notices (started, collected, hatched), the egg-ready notice in the centre and the timers. */
     public boolean breedNotices = true;
     public boolean eggReadyNotice = true;
+    /** Eggs the server said are waiting ("Tienes N huevos listos"), kept until they are collected. */
+    public int eggsWaiting;
     public boolean breedTimer = true;
     /** The mod's icon beside players who have it: in the Tab list and above their heads. */
     public boolean modIconTab = true;
@@ -138,6 +142,11 @@ public final class ModConfig {
     /** Version whose "what's new" walk was already offered. */
     public String seenNews = "";
     public int profilePos = 0;
+    /** Side of the creator's box (0 = next to the profile box, else like profileSide) and its place along it. */
+    public int creatorSide = 0;
+    public int creatorPos = 0;
+    /** Events already shown in the "new event" pop-up when the panel opens (each one only once). */
+    public java.util.List<Long> seenEvents = new java.util.ArrayList<>();
     public String soundBreed = "CHIME";
     public int volumeBreed = 60;
     public String soundEgg = "LEVEL";
@@ -157,14 +166,54 @@ public final class ModConfig {
     public float headsY = 0.62f;
     /** Legendary spawn notice: on/off, sound and position. */
     public boolean legendNotice = true;
+    /** Hide the server's legendary boss bar while the card above shows the same countdown. */
+    public boolean hideLegendBar = true;
     public String soundLegend = "BIG_BELL";
     public int volumeLegend = 70;
     public float legX = 0.5f;
     public float legY = 0.12f;
+    /**
+     * Cobblemon's party bar: shown while the panel is open, moved (pixels from its own place),
+     * resized and faded from the HUD editor and Config > Equipo.
+     */
+    /** Favourite friends and the dragged order of the friend list (lower-case names). */
+    public java.util.List<String> favFriends = new java.util.ArrayList<>();
+    public java.util.List<String> friendOrder = new java.util.ArrayList<>();
+    /** Christmas decorations: 0 automatic (1 Dec to 6 Jan), 1 always, 2 never; lights blink. */
+    public int xmasDecor = 0;
+    /** Notice when the mod's creator starts streaming on Twitch. */
+    public boolean noticeLive = true;
+    public boolean xmasLights = true;
+    /** Santa hat on your head in the panel and the profile. */
+    public boolean xmasHat = true;
+    public boolean partyInPanel = true;
+    public boolean partyEdit = true;
+    public int partyDX = 0;
+    public int partyDY = 0;
+    public float partyScale = 1f;
+    /** Party bar as a row instead of a column. */
+    public boolean partyHorizontal = false;
+    public float partyAlpha = 1f;
     /** Group message notice: its own place, right side under the breeding notice by default. */
     public float grpX = 0.99f;
     public float grpY = 0.82f;
     public float grpScale = 1f;
+    /** Own places of the Comercio, Protecciones, Eventos and Twitch notices (they used to share the breeding one). */
+    public float shopX = 0.99f;
+    public float shopY = 0.48f;
+    public float shopScale = 1f;
+    public float protX = 0.99f;
+    public float protY = 0.31f;
+    public float protScale = 1f;
+    public float evtX = 0.5f;
+    public float evtY = 0.27f;
+    public float evtScale = 1f;
+    public float liveX = 0.5f;
+    public float liveY = 0.38f;
+    public float liveScale = 1f;
+    public float fraidX = 0.5f;
+    public float fraidY = 0.49f;
+    public float fraidScale = 1f;
     /** Clan home names read from the server's /clan home menu the last time it was opened. */
     public java.util.List<String> clanHomes = new java.util.ArrayList<>();
     /** The player's order of the homes in "Todos": "home" and "clan" lists of names. */
@@ -218,8 +267,12 @@ public final class ModConfig {
     public java.util.List<String> wheelSlots = null;
     /** Notices: new offer in Comercio, added to / removed from a protection, group messages. */
     public boolean noticeNewListing = true;
+    /** Notices of Eventos: a new event, one to review (admins) and 10 minutes before a marked one. */
+    public boolean noticeEvents = true;
     public boolean noticeProtection = true;
     public boolean noticeGroups = true;
+    /** Notice when a friend is in a raid with room, to ask to join it. */
+    public boolean noticeFriendRaid = true;
     /** Servidor tab: which kinds of server announcements it keeps. */
     public boolean srvTreasure = true;
     public boolean srvShop = true;
@@ -306,6 +359,16 @@ public final class ModConfig {
         legX = d.legX;
         grpX = d.grpX;
         grpY = d.grpY;
+        shopX = d.shopX;
+        shopY = d.shopY;
+        protX = d.protX;
+        protY = d.protY;
+        evtX = d.evtX;
+        evtY = d.evtY;
+        liveX = d.liveX;
+        liveY = d.liveY;
+        fraidX = d.fraidX;
+        fraidY = d.fraidY;
         legY = d.legY;
         headsX = d.headsX;
         headsY = d.headsY;
@@ -368,6 +431,12 @@ public final class ModConfig {
         panelLayout = Math.max(0, Math.min(1, panelLayout));
         panelSide = Math.max(0, Math.min(1, panelSide));
         quickSide = Math.max(0, Math.min(1, quickSide));
+        if (favFriends == null) {
+            favFriends = new java.util.ArrayList<>();
+        }
+        if (friendOrder == null) {
+            friendOrder = new java.util.ArrayList<>();
+        }
         if (quickOff == null) {
             quickOff = new java.util.ArrayList<>();
         }
@@ -376,6 +445,9 @@ public final class ModConfig {
         }
         if (sectionOrder == null) {
             sectionOrder = new java.util.ArrayList<>();
+        }
+        if (seenEvents == null) {
+            seenEvents = new java.util.ArrayList<>();
         }
         if (sectionOff == null) {
             sectionOff = new java.util.ArrayList<>();
@@ -403,6 +475,23 @@ public final class ModConfig {
         grpX = clamp01(grpX);
         grpY = clamp01(grpY);
         grpScale = clampScale(grpScale);
+        shopX = clamp01(shopX);
+        shopY = clamp01(shopY);
+        shopScale = clampScale(shopScale);
+        protX = clamp01(protX);
+        protY = clamp01(protY);
+        protScale = clampScale(protScale);
+        evtX = clamp01(evtX);
+        evtY = clamp01(evtY);
+        evtScale = clampScale(evtScale);
+        liveX = clamp01(liveX);
+        liveY = clamp01(liveY);
+        liveScale = clampScale(liveScale);
+        fraidX = clamp01(fraidX);
+        fraidY = clamp01(fraidY);
+        fraidScale = clampScale(fraidScale);
+        partyScale = clampScale(partyScale);
+        partyAlpha = Float.isNaN(partyAlpha) ? 1f : Math.max(0.2f, Math.min(1f, partyAlpha));
         volumeLegend = Math.max(0, Math.min(100, volumeLegend));
         if (btnColors == null) {
             btnColors = new java.util.HashMap<>();

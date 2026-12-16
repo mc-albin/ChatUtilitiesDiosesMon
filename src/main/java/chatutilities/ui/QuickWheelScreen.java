@@ -54,7 +54,7 @@ public class QuickWheelScreen extends Screen {
 
     /** The usual actions without a player, in order. */
     private static final List<String> DEFAULT_SLOTS = List.of("panel", "raids", "hatch", "back", "pc", "pokeheal", "feed", "afk",
-            "guarderia", "ec");
+            "guarderia", "ec", "tpaccept");
 
     public QuickWheelScreen(String target) {
         super(Text.literal("Menú rápido"));
@@ -176,8 +176,10 @@ public class QuickWheelScreen extends Screen {
                 ServerCommands.send(ec);
             }));
         }
+        m.put("tpaccept", new Slot("tpaccept", "Aceptar TP", new ItemStack(Items.ENDER_PEARL),
+                () -> PlayerActions.acceptNewestTp(STATUS)));
         for (QuickCommand q : QuickCommand.values()) {
-            if (q == QuickCommand.HATCH || q == QuickCommand.ENDERCHEST || !ServerCommands.usable(q.literal())) {
+            if (q == QuickCommand.HATCH || q == QuickCommand.ENDERCHEST || q == QuickCommand.TPACCEPT || !ServerCommands.usable(q.literal())) {
                 continue;
             }
             m.put(q.id, new Slot(q.id, q.label, MainPanelScreen.quickIcon(q), () -> {
@@ -243,10 +245,6 @@ public class QuickWheelScreen extends Screen {
         List<Slot> slots = all;
         if (target != null) {
             String n = target;
-            boolean pending = PlayerActions.openTp(n) != null;
-            slots.add(new Slot("tpa", pending ? "Cancelar TP" : "TPA", new ItemStack(Items.ENDER_PEARL),
-                    () -> PlayerActions.tpOrCancel(n, STATUS)));
-            slots.add(new Slot("tph", "TPH", new ItemStack(Items.ENDER_EYE), () -> PlayerActions.tp(n, true, STATUS)));
             slots.add(new Slot("msg", "Mensaje", new ItemStack(Items.WRITABLE_BOOK), () -> {
                 MainPanelScreen p = panel();
                 client.setScreen(p);
@@ -315,7 +313,7 @@ public class QuickWheelScreen extends Screen {
         showPage(Math.min(keep, pages() - 1));
     }
 
-    /** Moves an action to a place of the ring (counting every page) and keeps that order. */
+    /** Swaps an action with the one at a place of the ring (counting every page) and keeps that order. */
     private void move(String id, int to) {
         List<String> ids = new ArrayList<>();
         for (Slot x : all) {
@@ -325,8 +323,14 @@ public class QuickWheelScreen extends Screen {
         if (from < 0) {
             return;
         }
-        ids.remove(from);
-        ids.add(Math.max(0, Math.min(to, ids.size())), id);
+        if (to >= 0 && to < ids.size()) {
+            // Dropped on another action: only those two trade places, the rest stays put.
+            java.util.Collections.swap(ids, from, to);
+        } else {
+            // Dropped on an empty place: it goes last, the rest stays put.
+            ids.remove(from);
+            ids.add(id);
+        }
         ModConfig cfg = ModConfig.get();
         if (target == null) {
             cfg.wheelSlots = ids;

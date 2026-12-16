@@ -169,7 +169,12 @@ public final class ChatLog {
      * ({@code Clan Chat [LaLogia] → ...}); lines from your own clan have no tag.
      */
     public static boolean isAlly(ChatEntry e) {
-        return e.type() == MessageType.CLAN && !e.tag().isEmpty();
+        return e.type() == MessageType.CLAN && (!e.tag().isEmpty() || AllyMarks.marked(e));
+    }
+
+    /** Something changed how lines are sorted (an alliance mark came): lists are rebuilt. */
+    public synchronized void bump() {
+        revision++;
     }
 
     public synchronized int unreadClan() {

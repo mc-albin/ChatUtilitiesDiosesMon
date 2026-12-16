@@ -103,9 +103,202 @@ public final class HudOverlay {
         return rect(cfg.grpX, cfg.grpY, noticeW(cfg.grpScale), noticeH(cfg.grpScale), sw, sh);
     }
 
+    public static int[] shopRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.shopX, cfg.shopY, noticeW(cfg.shopScale), noticeH(cfg.shopScale), sw, sh);
+    }
+
+    public static int[] protRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.protX, cfg.protY, noticeW(cfg.protScale), noticeH(cfg.protScale), sw, sh);
+    }
+
+    public static int[] eventRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.evtX, cfg.evtY, noticeW(cfg.evtScale), noticeH(cfg.evtScale), sw, sh);
+    }
+
+    public static int[] friendRaidRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.fraidX, cfg.fraidY, noticeW(cfg.fraidScale), noticeH(cfg.fraidScale), sw, sh);
+    }
+
+    public static int[] liveRect(int sw, int sh) {
+        ModConfig cfg = ModConfig.get();
+        return rect(cfg.liveX, cfg.liveY, noticeW(cfg.liveScale), noticeH(cfg.liveScale), sw, sh);
+    }
+
+    /** Size of one legendary card (before its scale). */
+    public static final int LEG_W = 170;
+    public static final int LEG_H = 42;
+    /** Purple of the legendary card (frame, pill and bar). */
+    /** Twitch purple, for the creator's live notice. */
+    static final int TWITCH = 0xFF9146FF;
+    public static final int LEG_COLOR = 0xFFA77BFF;
+
     public static int[] legendRect(int sw, int sh) {
         ModConfig cfg = ModConfig.get();
-        return rect(cfg.legX, cfg.legY, noticeW(cfg.legScale), noticeH(cfg.legScale), sw, sh);
+        return rect(cfg.legX, cfg.legY, Math.round(LEG_W * cfg.legScale), Math.round(LEG_H * cfg.legScale), sw, sh);
+    }
+
+    /**
+     * Legendary card: the Pokémon, its name and a "Legendario" pill, then the time left (from the
+     * server's 10 minutes) with a bar that empties, or how it ended.
+     */
+    /** Width the card needs so the name and "Capturado por …" fit whole: at least LEG_W, at most 300. */
+    public static int legendW(TextRenderer tr, chatutilities.core.legend.Legends.Entry e, long now) {
+        int tag = tr.getWidth("LEGENDARIO") + 9;
+        int top = 42 + tr.getWidth(e.pokemon) + 8 + tag + 8;
+        int bottom;
+        if (e.end == chatutilities.core.legend.Legends.End.NONE) {
+            bottom = 42 + tr.getWidth("Quedan 00:00") + 6 + tr.getWidth(e.biome) + 8;
+        } else {
+            bottom = 42 + tr.getWidth(e.result(now)) + 8;
+        }
+        return Math.max(LEG_W, Math.min(300, Math.max(top, bottom)));
+    }
+
+    public static void drawLegendCard(DrawContext c, TextRenderer tr, int x, int y, float s,
+                                      chatutilities.core.legend.Legends.Entry e, long now, float alpha) {
+        if (alpha <= 0.02f) {
+            return;
+        }
+        int w = legendW(tr, e, now);
+        // A wider card grows around its place: from the left edge on the left of the screen, from
+        // the right edge on the right, so it never leaves the screen.
+        x -= Math.round((w - LEG_W) * s * ModConfig.get().legX);
+        int a = (int) (alpha * 255);
+        boolean xmas = chatutilities.ui.Xmas.on();
+        // Christmas: pine green card, red bauble, gold tag. Otherwise the same shape in purple.
+        int body = xmas ? 0xFF0E2A1D : 0xFF15101F;
+        int edge = xmas ? 0xFFC8343C : LEG_COLOR;
+        // The bauble takes the colour of the Pokémon's first type.
+        int ball = typeColor(e.pokemon);
+        int ballLight = Theme.shade(ball, 1.35f);
+        int ballDark = Theme.shade(ball, 0.6f);
+        int gold = 0xFFFFC94C;
+        var m = c.getMatrices();
+        m.push();
+        m.translate(x, y, 0);
+        m.scale(s, s, 1f);
+        int h = LEG_H;
+        long left = e.leftMs(now);
+        boolean running = e.end == chatutilities.core.legend.Legends.End.NONE;
+        Theme.batch(c, () -> {
+            Theme.round(c, 1, 2, w, h, 8, Theme.withAlpha(0, (int) (a * 0.35f)));
+            Theme.box(c, 0, 0, w, h, 8, Theme.withAlpha(body, (int) (a * 0.93f)), Theme.withAlpha(edge, (int) (a * 0.85f)));
+            if (xmas) {
+                // Candy-cane stripe just inside the bottom edge and snow on the top one.
+                stripes(c, 8, h - 4, w - 16, a);
+                chatutilities.ui.Xmas.snow(c, 0, 0, w, a);
+            }
+            // Bauble hanging from the top edge on a thin string, with a gold cap.
+            int cx = 21;
+            int cy = 22;
+            int r = 14;
+            c.fill(cx, 1, cx + 1, cy - r - 2, Theme.withAlpha(gold, (int) (a * 0.7f)));
+            c.fill(cx - 3, cy - r - 3, cx + 4, cy - r + 1, Theme.withAlpha(gold, a));
+            c.fill(cx - 2, cy - r - 4, cx + 3, cy - r - 3, Theme.withAlpha(0xFFB8860B, a));
+            for (int dy = -r; dy <= r; dy++) {
+                int half = (int) Math.round(Math.sqrt(r * r - dy * dy));
+                int col = dy < -r / 3 ? ballLight : dy > r / 2 ? ballDark : ball;
+                c.fill(cx - half, cy + dy, cx + half + 1, cy + dy + 1, Theme.withAlpha(col, a));
+            }
+            c.fill(cx - 8, cy - 8, cx - 5, cy - 5, Theme.withAlpha(0xFFFFFFFF, (int) (a * 0.55f)));
+        });
+        if (xmas && a > 8) {
+            chatutilities.ui.Xmas.hollySmall(c, w - 11, -1, a);
+        }
+        // The Pokémon inside the bauble.
+        m.push();
+        m.translate(21 - 12, 22 - 12, 0);
+        m.scale(1.5f, 1.5f, 1f);
+        c.drawItem(pokemonIcon(e.pokemon), 0, 0);
+        m.pop();
+        if (a >= 30) {
+            int tx = 42;
+            c.drawText(tr, tr.trimToWidth(e.pokemon, w - tx - 70), tx, 5, Theme.withAlpha(0xFFFFFFFF, a), true);
+            // Gold gift tag with a notch on its left end.
+            String tag = "LEGENDARIO";
+            int tw = tr.getWidth(tag) + 9;
+            int gx = w - tw - 8;
+            Theme.batch(c, () -> {
+                c.fill(gx + 2, 4, gx + tw, 15, Theme.withAlpha(gold, a));
+                c.fill(gx, 6, gx + 2, 13, Theme.withAlpha(gold, a));
+                c.fill(gx + 2, 9, gx + 4, 10, Theme.withAlpha(body, a));
+                c.fill(gx + 2, 15, gx + tw, 16, Theme.withAlpha(0xFFB8860B, a));
+            });
+            c.drawText(tr, tag, gx + 6, 6, Theme.withAlpha(0xFF3A2400, a), false);
+            if (running) {
+                String time = chatutilities.core.breeding.Breeding.format(left / 1000);
+                int tcol = left < 60_000L ? 0xFFFF6B6B : gold;
+                c.drawText(tr, "Quedan ", tx, 17, Theme.withAlpha(0xFFCFE3D6, a), false);
+                int qx = tx + tr.getWidth("Quedan ");
+                c.drawText(tr, time, qx, 17, Theme.withAlpha(tcol, a), true);
+                int bx = qx + tr.getWidth(time) + 6;
+                c.drawText(tr, tr.trimToWidth(e.biome, Math.max(0, w - 8 - bx)), bx, 17, Theme.withAlpha(xmas ? 0xFF9FD3B4 : 0xFFB9A9D6, a), false);
+            } else {
+                int col = switch (e.end) {
+                    case CAUGHT -> Theme.SUCCESS;
+                    case KILLED -> 0xFFFF6B6B;
+                    default -> 0xFFCFE3D6;
+                };
+                c.drawText(tr, tr.trimToWidth(e.result(now), w - tx - 6), tx, 17, Theme.withAlpha(col, a), false);
+            }
+        }
+        m.pop();
+    }
+
+    private static final java.util.Map<String, Integer> TYPE_COLORS = new java.util.HashMap<>();
+
+    /** Colour of a species' first type (Cobblemon's types), red when the name is not a species. */
+    static int typeColor(String pokemon) {
+        String key = pokemon == null ? "" : pokemon.strip().toLowerCase(java.util.Locale.ROOT);
+        if (key.contains(" ")) {
+            key = key.substring(0, key.indexOf(' '));
+        }
+        key = key.replaceAll("[^a-z0-9]", "");
+        return TYPE_COLORS.computeIfAbsent(key, k -> {
+            String type = "";
+            try {
+                var sp = com.cobblemon.mod.common.api.pokemon.PokemonSpecies.INSTANCE.getByName(k);
+                if (sp != null) {
+                    type = sp.getPrimaryType().getName().toLowerCase(java.util.Locale.ROOT);
+                }
+            } catch (Throwable ignored) {
+                // Unknown species: the Christmas red.
+            }
+            return switch (type) {
+                case "normal" -> 0xFFA8A77A;
+                case "fire" -> 0xFFEE8130;
+                case "water" -> 0xFF6390F0;
+                case "electric" -> 0xFFF7D02C;
+                case "grass" -> 0xFF7AC74C;
+                case "ice" -> 0xFF96D9D6;
+                case "fighting" -> 0xFFC22E28;
+                case "poison" -> 0xFFA33EA1;
+                case "ground" -> 0xFFE2BF65;
+                case "flying" -> 0xFFA98FF3;
+                case "psychic" -> 0xFFF95587;
+                case "bug" -> 0xFFA6B91A;
+                case "rock" -> 0xFFB6A136;
+                case "ghost" -> 0xFF735797;
+                case "dragon" -> 0xFF6F35FC;
+                case "dark" -> 0xFF705746;
+                case "steel" -> 0xFFB7B7CE;
+                case "fairy" -> 0xFFD685AD;
+                default -> 0xFFC8343C;
+            };
+        });
+    }
+
+    /** Red and white diagonal stripes, 2 px high, faded by {@code a}. */
+    private static void stripes(DrawContext c, int x, int y, int w, int a) {
+        for (int i = 0; i < w; i += 2) {
+            int col = Theme.withAlpha((i / 2) % 2 == 0 ? 0xFFD32F2F : 0xFFF5F5F5, (int) (a * 0.8f));
+            c.fill(x + i, y, Math.min(x + w, x + i + 2), y + 1, col);
+            c.fill(x + i + 1, y + 1, Math.min(x + w, x + i + 3), y + 2, col);
+        }
     }
 
     private static ItemStack legendIcon;
@@ -222,6 +415,7 @@ public final class HudOverlay {
         Theme.round(c, x + 1, y + 2, w, PEND_H, Theme.R_SMALL, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, x, y, w, PEND_H, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, (int) (a * 0.9f)),
                 Theme.withAlpha(color, (int) (a * 0.75f)));
+        xmasCard(c, x, y, w, a);
         double pulse = 0.45 + 0.55 * Math.abs(Math.sin(System.currentTimeMillis() / 400.0));
         c.fill(x + 2, y + 3, x + 4, y + PEND_H - 3, Theme.withAlpha(color, (int) (a * pulse)));
         if (alpha > 0.4f && sender != null) {
@@ -267,6 +461,45 @@ public final class HudOverlay {
         int x = Math.round(fx * Math.max(0, sw - w));
         int y = Math.round(fy * Math.max(0, sh - h));
         return new int[]{x, y};
+    }
+
+    /**
+     * Legendary cards, drawn in a late HUD pass (after Jade, JEI and other mods' overlays) and
+     * lifted in depth, so a block tooltip at the top of the screen never covers them.
+     */
+    public static void renderLegends(DrawContext c) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player == null || mc.options.hudHidden || mc.currentScreen != null) {
+            return;
+        }
+        ModConfig cfg = ModConfig.get();
+        int sw = c.getScaledWindowWidth();
+        int sh = c.getScaledWindowHeight();
+        long now = System.currentTimeMillis();
+        var lm = c.getMatrices();
+        lm.push();
+        lm.translate(0, 0, 1000);
+        // Legendary spawn: stays a little longer than the other notices.
+        // Legendary cards: one per legendary on the map, stacked; they stay the whole 10 minutes.
+        if (cfg.legendNotice) {
+            int[] r = legendRect(sw, sh);
+            int step = Math.round((LEG_H + 4) * cfg.legScale);
+            boolean up = r[1] > sh / 2;
+            int i = 0;
+            for (chatutilities.core.legend.Legends.Entry e : chatutilities.core.legend.Legends.cards(now)) {
+                long age = now - e.at;
+                float alpha = Math.min(1f, age / 250f);
+                if (e.end != chatutilities.core.legend.Legends.End.NONE) {
+                    alpha = Math.min(alpha, Math.min(1f, (chatutilities.core.legend.Legends.RESULT_MS - (now - e.endAt)) / 500f));
+                } else if (e.leftMs(now) < 500L) {
+                    alpha = Math.min(alpha, e.leftMs(now) / 500f);
+                }
+                drawLegendCard(c, mc.textRenderer, r[0], r[1] + (up ? -i : i) * step, cfg.legScale, e, now, Math.max(0f, alpha));
+                i++;
+            }
+        }
+
+        lm.pop();
     }
 
     public static void render(DrawContext c, float tickDelta) {
@@ -339,23 +572,23 @@ public final class HudOverlay {
         if (cfg.friendNotice && frAt > 0 && now - frAt < frWindow) {
             int[] r = friendRect(sw, sh);
             String who = chatutilities.core.friends.FriendsService.lastIncomingName();
+            var kind = chatutilities.core.friends.FriendsService.lastIncomingKind();
+            int waiting = chatutilities.core.friends.FriendsService.pendingAtLogin();
             String key = panelKey == null ? "" : " \u00b7 Pulsa " + panelKey.getBoundKeyLocalizedText().getString();
-            String title = who.isEmpty() ? "AMIGOS \u00b7 AVISO" : "SOLICITUD DE AMISTAD";
-            String line = (who.isEmpty() ? "Tu cuenta entr\u00f3 desde otro equipo" : who + " quiere ser tu amigo") + key;
+            String title = switch (kind) {
+                case DEVICE -> "AMIGOS \u00b7 AVISO";
+                case ACCEPTED -> "NUEVO AMIGO";
+                case PENDING -> waiting > 1 ? "SOLICITUDES DE AMISTAD" : "SOLICITUD DE AMISTAD";
+                case REQUEST -> "SOLICITUD DE AMISTAD";
+            };
+            String line = switch (kind) {
+                case DEVICE -> "Tu cuenta entr\u00f3 desde otro equipo";
+                case ACCEPTED -> who + " acept\u00f3 tu solicitud";
+                case PENDING -> waiting > 1 ? "Tienes " + waiting + " solicitudes esperando" : who + " quiere ser tu amigo";
+                case REQUEST -> who + " quiere ser tu amigo";
+            } + (kind == chatutilities.core.friends.FriendsService.IncomingKind.ACCEPTED ? "" : key);
             drawSlideToast(c, mc.textRenderer, r[0], r[1], toastW(), cfg.frScale, who.isEmpty() ? Theme.WARN : FRIEND_COLOR,
                     title, line, who, now - frAt, frWindow);
-        }
-
-        // Legendary spawn: stays a little longer than the other notices.
-        ChatUtilitiesCore.Legend lg = ChatUtilitiesCore.lastLegend;
-        long lgWindow = window + 6_000L;
-        if (cfg.legendNotice && lg != null && now - lg.at() < lgWindow + 3_000L) {
-            int[] r = legendRect(sw, sh);
-            String title = "\u00a1LEGENDARIO!";
-            String line = lg.pokemon() + " \u00b7 " + lg.biome();
-            long life = life(Layout.of(mc.textRenderer, title, line, toastW()), lgWindow);
-            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.legScale, MessageType.LEGENDARY.color, title, line, "",
-                    now - lg.at(), life, pokemonIcon(lg.pokemon()));
         }
 
         // Breeding notice (started, eggs waiting, collected, hatched).
@@ -371,22 +604,23 @@ public final class HudOverlay {
             drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, bn.title(), bn.line(), "",
                     now - bn.at(), life, icon);
         }
-        // Trade board notices: a note waits on screen until Recados is opened; "Busco" matches fade.
-        boolean breedShown = bn != null && now - bn.at() < window + 2_000L;
+        // Comercio: trade board notices (a note waits on screen until Recados is opened; "Busco"
+        // matches fade), then new offers. Their own place, apart from the breeding notice.
         chatutilities.core.trade.Trade.Notice nn = chatutilities.core.trade.Trade.noteNotice();
         chatutilities.core.trade.Trade.Notice tn = chatutilities.core.trade.Trade.notice();
-        if (nn != null && !breedShown) {
-            int[] r = breedRect(sw, sh);
-            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, nn.title(), nn.line(), "",
+        boolean tradeShown = nn != null || tn != null && now - tn.at() < window + 2_000L;
+        if (nn != null) {
+            int[] r = shopRect(sw, sh);
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.shopScale, Theme.ACCENT, nn.title(), nn.line(), "",
                     Math.min(now - nn.at(), 1_000L), Long.MAX_VALUE / 4, new ItemStack(Items.WRITABLE_BOOK));
-        } else if (tn != null && now - tn.at() < window + 2_000L && !breedShown) {
-            int[] r = breedRect(sw, sh);
+        } else if (tradeShown) {
+            int[] r = shopRect(sw, sh);
             long life = life(Layout.of(mc.textRenderer, tn.title(), tn.line(), toastW()), window);
-            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, tn.title(), tn.line(), "",
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.shopScale, Theme.ACCENT, tn.title(), tn.line(), "",
                     now - tn.at(), life, new ItemStack(Items.SPYGLASS));
         }
         // Group messages: their own place, look and size.
-        chatutilities.core.Notices.Notice grp = chatutilities.core.Notices.group();
+        chatutilities.core.Notices.Notice grp = chatutilities.core.Notices.get(chatutilities.core.Notices.Kind.GROUP);
         if (grp != null && now - grp.at() < window + 2_000L) {
             int[] r = groupRect(sw, sh);
             int colon = grp.line().indexOf(':');
@@ -395,16 +629,21 @@ public final class HudOverlay {
             drawSlideToast(c, mc.textRenderer, r[0], r[1], toastW(), cfg.grpScale, GROUP_COLOR, grp.title(), grp.line(),
                     head, now - grp.at(), window);
         }
-        // Comercio / Protecciones notices, in the breeding notice's place when it is free.
-        chatutilities.core.Notices.Notice gn = chatutilities.core.Notices.last();
-        boolean tradeShown = nn != null || tn != null && now - tn.at() < window + 2_000L;
-        if (gn != null && now - gn.at() < window + 2_000L && !breedShown && !tradeShown) {
-            int[] r = breedRect(sw, sh);
-            long life = life(Layout.of(mc.textRenderer, gn.title(), gn.line(), toastW()), window);
-            ItemStack icon = gn.kind() == chatutilities.core.Notices.Kind.LISTING ? new ItemStack(Items.EMERALD)
-                    : new ItemStack(Items.SHIELD);
-            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, gn.title(), gn.line(), "",
-                    now - gn.at(), life, icon);
+        // Comercio offers (when no trade board notice holds that place), Protecciones, Eventos and
+        // Twitch: each in its own place.
+        if (!tradeShown) {
+            kindNotice(c, mc.textRenderer, chatutilities.core.Notices.Kind.LISTING, shopRect(sw, sh), cfg.shopScale, now, window);
+        }
+        kindNotice(c, mc.textRenderer, chatutilities.core.Notices.Kind.PROTECTION, protRect(sw, sh), cfg.protScale, now, window);
+        kindNotice(c, mc.textRenderer, chatutilities.core.Notices.Kind.EVENT, eventRect(sw, sh), cfg.evtScale, now, window);
+        // A friend is in a raid with room: the panel key opens Raids, Mi sala, with a Unirme button.
+        chatutilities.core.Notices.Notice fr = chatutilities.core.Notices.get(chatutilities.core.Notices.Kind.RAID);
+        if (fr != null && now - fr.at() < window + 4_000L) {
+            int[] r = friendRaidRect(sw, sh);
+            String key = panelKey == null ? "" : " \u00b7 Pulsa " + panelKey.getBoundKeyLocalizedText().getString() + " para unirte";
+            // A notice that grows to as many lines as its text needs, so nothing is cut.
+            drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.fraidScale, 0xFFFFD34D, fr.title(), fr.line() + key,
+                    chatutilities.core.friends.FriendsService.raidFriend(), now - fr.at(), window + 4_000L);
         }
         if (cfg.breedTimer) {
             drawBreedTimer(c, mc.textRenderer, sw, sh, false);
@@ -420,6 +659,28 @@ public final class HudOverlay {
     }
 
 
+
+    /** Event notices stay a little longer: they say something is about to start. */
+    private static void kindNotice(DrawContext c, TextRenderer tr, chatutilities.core.Notices.Kind kind, int[] r, float s,
+                                   long now, long window) {
+        chatutilities.core.Notices.Notice n = chatutilities.core.Notices.get(kind);
+        if (n == null) {
+            return;
+        }
+        long life = life(Layout.of(tr, n.title(), n.line(), toastW()), window)
+                + (kind == chatutilities.core.Notices.Kind.EVENT ? 4_000L : 0L);
+        if (now - n.at() >= life + 2_000L) {
+            return;
+        }
+        boolean live = kind == chatutilities.core.Notices.Kind.LIVE;
+        ItemStack icon = switch (kind) {
+            case LISTING -> new ItemStack(Items.EMERALD);
+            case EVENT -> new ItemStack(Items.FIREWORK_ROCKET);
+            default -> new ItemStack(Items.SHIELD);
+        };
+        drawNotice(c, tr, r[0], r[1], toastW(), s, live ? TWITCH : kind == chatutilities.core.Notices.Kind.EVENT ? Theme.GOLD : Theme.ACCENT,
+                n.title(), n.line(), live ? chatutilities.core.live.Twitch.NAME : "", now - n.at(), life, live ? null : icon);
+    }
 
     // ---- breeding timers: one short line per slot, top left by default ----
 
@@ -455,16 +716,33 @@ public final class HudOverlay {
     /** One row per slot: the egg sprite (breeding or ready) and "12:34" or "Listo"; hidden when no slot is breeding. */
     public static void drawBreedTimer(DrawContext c, TextRenderer tr, int sw, int sh, boolean preview) {
         List<String[]> lines = timerLines(preview);
-        if (lines.isEmpty()) {
+        int readyRows = 0;
+        for (String[] l : lines) {
+            if (l[2].equals("1")) {
+                readyRows++;
+            }
+        }
+        // Eggs the server said are waiting but no "Listo" row shows them: an egg tile with a red count.
+        int waiting = preview ? 0 : chatutilities.core.breeding.Breeding.waiting();
+        boolean tile = readyRows == 0 && waiting > 0;
+        if (lines.isEmpty() && !tile) {
             return;
         }
         int[] size = timerSize(tr, lines.size());
         float ts = ModConfig.get().timerScale;
-        int[] r = timerRect(sw, sh, Math.round(size[0] * ts), Math.round(size[1] * ts));
+        int fullH = (lines.isEmpty() ? 0 : size[1] + 3) + (tile ? EGG_TILE + 4 : 0);
+        int[] r = timerRect(sw, sh, Math.round(size[0] * ts), Math.round(fullH * ts));
         var tm = c.getMatrices();
         tm.push();
         tm.translate(r[0], r[1], 0);
         tm.scale(ts, ts, 1f);
+        if (tile) {
+            drawEggTile(c, tr, 0, lines.isEmpty() ? 0 : size[1] + 3, waiting);
+        }
+        if (lines.isEmpty()) {
+            tm.pop();
+            return;
+        }
         int x = 0;
         int y = 0;
         Theme.box(c, x, y, size[0], size[1], Theme.R_PANEL, Theme.withAlpha(Theme.BASE, 0xB8),
@@ -477,6 +755,30 @@ public final class HudOverlay {
             ly += TIMER_LINE;
         }
         tm.pop();
+    }
+
+    private static final int EGG_TILE = 24;
+
+    /** Egg on a nest in a dark tile, with a red badge that says how many eggs wait. */
+    private static void drawEggTile(DrawContext c, TextRenderer tr, int x, int y, int count) {
+        int t = EGG_TILE;
+        Theme.round(c, x + 1, y + 2, t, t, 3, 0x55000000);
+        Theme.box(c, x, y, t, t, 3, Theme.withAlpha(Theme.BASE, 0xE0), Theme.withAlpha(Theme.EDGE, 0x88));
+        // Nest: brown bowl at the bottom.
+        c.fill(x + 3, y + t - 8, x + t - 3, y + t - 4, 0xFF7A4A24);
+        c.fill(x + 4, y + t - 4, x + t - 4, y + t - 3, 0xFF5A3418);
+        c.fill(x + 3, y + t - 8, x + t - 3, y + t - 7, 0xFF9C6534);
+        c.drawItem(chatutilities.ui.Icons.eggReady(), x + 4, y + 2);
+        String n = count > 99 ? "99+" : Integer.toString(count);
+        int bw = Math.max(9, tr.getWidth(n) + 4);
+        int bx = x + t - bw + 3;
+        int by = y - 3;
+        var m = c.getMatrices();
+        m.push();
+        m.translate(0, 0, 200);
+        Theme.box(c, bx, by, bw, 10, 2, 0xFFE53935, 0xFFFFFFFF);
+        c.drawText(tr, n, bx + (bw - tr.getWidth(n)) / 2 + 1, by + 1, 0xFFFFFFFF, false);
+        m.pop();
     }
 
     /** "\u00a1Huevo listo!" in the middle of the screen, small, for 4 seconds. */
@@ -511,6 +813,7 @@ public final class HudOverlay {
         Theme.round(c, x + 1, y + 2, w, h, Theme.R_PANEL, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, x, y, w, h, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, (int) (a * 0.92f)),
                 Theme.withAlpha(Theme.EDGE, (int) (a * 0.34f)));
+        xmasCard(c, x, y, w, a);
         if (alpha > 0.4f) {
             c.drawItem(chatutilities.ui.Icons.eggReady(), x + 7, y + 6);
         }
@@ -592,6 +895,7 @@ public final class HudOverlay {
         Theme.round(c, x + 1, y + 2, w, h, Theme.R_PANEL, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, x, y, w, h, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, (int) (a * 0.92f)),
                 Theme.withAlpha(Theme.ACCENT, (int) (a * 0.7f)));
+        xmasCard(c, x, y, w, a);
         Theme.round(c, x + 3, y + 5, 2, h - 10, 1, Theme.withAlpha(Theme.ACCENT, a));
         if (alpha > 0.4f) {
             c.drawItem(icon, x + 9, y + 7);
@@ -634,6 +938,7 @@ public final class HudOverlay {
         Theme.round(c, x + 1, y + 2, w, h, Theme.R_PANEL, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, x, y, w, h, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, (int) (a * 0.92f)),
                 Theme.withAlpha(Theme.ACCENT, (int) (a * 0.7f)));
+        xmasCard(c, x, y, w, a);
         Theme.round(c, x + 3, y + 5, 2, h - 10, 1, Theme.withAlpha(Theme.ACCENT, a));
         if (alpha > 0.4f) {
             c.drawItem(new ItemStack(Items.WRITABLE_BOOK), x + 9, y + 7);
@@ -1058,6 +1363,7 @@ public final class HudOverlay {
         Theme.round(c, 1, 2, w, h, Theme.R_PANEL, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, 0, 0, w, h, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, (int) (a * 0.9f)),
                 Theme.withAlpha(Theme.EDGE, (int) (a * 0.34f)));
+        xmasCard(c, 0, 0, w, a);
         if (an.open() > 0.05f) {
             Theme.round(c, 3, 7, 2, h - 14, 1, Theme.withAlpha(accent, (int) (a * an.open())));
         }
@@ -1108,9 +1414,13 @@ public final class HudOverlay {
         Theme.round(c, 1, 2, w, l.height(), Theme.R_PANEL, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, 0, 0, w, l.height(), Theme.R_PANEL, Theme.withAlpha(Theme.BASE, (int) (a * 0.88f)),
                 Theme.withAlpha(Theme.EDGE, (int) (a * 0.34f)));
+        xmasCard(c, 0, 0, w, a);
         Theme.round(c, 3, 7, 2, l.height() - 14, 1, Theme.withAlpha(accent, a));
         if (head != null && head.startsWith("#item:")) {
             c.drawItem(head.endsWith("legend") ? pokemonIcon("suicune") : head.endsWith("egg") ? chatutilities.ui.Icons.eggReady()
+                    : head.endsWith("emerald") ? new ItemStack(Items.EMERALD)
+                    : head.endsWith("shield") ? new ItemStack(Items.SHIELD)
+                    : head.endsWith("firework_rocket") ? new ItemStack(Items.FIREWORK_ROCKET)
                     : chatutilities.ui.Icons.pasture(), 8, 8);
         } else {
             drawHead(c, head, 16, 16, 16, 1f, alpha);
@@ -1128,5 +1438,12 @@ public final class HudOverlay {
             }
         }
         m.pop();
+    }
+
+    /** Christmas: snow and holly on the top edge of a notice; batched, nothing when it is not the season. */
+    private static void xmasCard(DrawContext c, int x, int y, int w, int a) {
+        if (a > 8 && chatutilities.ui.Xmas.on()) {
+            chatutilities.ui.Xmas.batch(c, () -> chatutilities.ui.Xmas.card(c, x, y, w, a));
+        }
     }
 }

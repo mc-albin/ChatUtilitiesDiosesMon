@@ -58,6 +58,13 @@ public final class PokeShares {
         return PARSED.computeIfAbsent(k, x -> PokeCard.fromJson(o));
     }
 
+    /** The raw card (Pokémon or item) a message carries, to forward it as it is; null without one. */
+    public static synchronized JsonObject cardJson(ChatEntry e) {
+        load();
+        JsonObject o = CARDS.get(key(e));
+        return o == null ? null : o.deepCopy();
+    }
+
     /** True when the message carries a shared Pokémon or item. */
     public static synchronized boolean has(ChatEntry e) {
         load();

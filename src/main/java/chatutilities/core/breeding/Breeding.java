@@ -68,6 +68,16 @@ public final class Breeding {
     private static boolean firstDone;
     private static boolean logged;
     private static int pollTicks;
+    private static boolean loaded;
+    /**
+     * Slot requests sent since login without an answer yet. DiosesMon drops a request silently while
+     * its channel is not ready (right after joining), so the first one is retried a few times.
+     */
+    private static int loginTries;
+    private static boolean answered;
+    private static final int MAX_LOGIN_TRIES = 4;
+    /** A slot list asked by this mod (or by opening the guardería) is trusted even when empty. */
+    private static final long TRUST_MS = 15_000L;
 
     private Breeding() {
     }
@@ -84,8 +94,29 @@ public final class Breeding {
         return eggReadyCount;
     }
 
+    /** Eggs waiting to be collected: what the server said, or the ready slots when they are more. */
+    public static int waiting() {
+        int ready = 0;
+        for (Slot s : slots()) {
+            if (s.ready()) {
+                ready++;
+            }
+        }
+        return Math.max(ready, Math.max(0, ModConfig.get().eggsWaiting));
+    }
+
+    private static void setWaiting(int n) {
+        ModConfig cfg = ModConfig.get();
+        int v = Math.max(0, n);
+        if (cfg.eggsWaiting != v) {
+            cfg.eggsWaiting = v;
+            ModConfig.save();
+        }
+    }
+
     /** Slots that are breeding or have an egg ready, in slot order. */
     public static List<Slot> slots() {
+        load();
         return slots;
     }
 
@@ -110,16 +141,27 @@ public final class Breeding {
                 eggReadyCount = 1;
                 Notifier.play(Notifier.Category.EGG);
             }
+            setWaiting(ModConfig.get().eggsWaiting + 1);
             requestAt = now + 1_500L;
             return true;
         }
         if ((m = READY_MANY.matcher(text)).find()) {
+            // Sent by the server when you join with eggs waiting: the egg box stays until they are collected.
             int n = parse(m.group(1));
             show(Kind.READY_MANY, n == 1 ? "HUEVO LISTO" : n + " HUEVOS LISTOS", "Rec\u00f3gelos en la guarder\u00eda", now);
+            if (cfg.eggReadyNotice) {
+                eggReadyAt = now;
+                eggReadyCount = n;
+                Notifier.play(Notifier.Category.EGG);
+            }
+            setWaiting(n);
+            requestAt = now + 1_500L;
             return true;
         }
         if ((m = COLLECTED.matcher(text)).find()) {
             show(Kind.COLLECTED, "HUEVO RECOGIDO", capital(m.group(1)), now);
+            dropOneReady(now);
+            setWaiting(ModConfig.get().eggsWaiting - 1);
             requestAt = now + 1_500L;
             return true;
         }
@@ -158,16 +200,23 @@ public final class Breeding {
         }
         pollTicks = 0;
         long now = System.currentTimeMillis();
+        load();
         readState(now);
-        // Only where the server offers /guarderia, and only with the timers turned on.
+        // Not where the server says it has no /guarderia (still tried while its commands are not known),
+        // and only with the timers turned on.
         if (!loggedIn || !ModConfig.get().breedTimer
                 || chatutilities.core.commands.ServerCommands.support("guarderia")
-                != chatutilities.core.commands.ServerCommands.Support.YES) {
+                == chatutilities.core.commands.ServerCommands.Support.NO) {
             return;
         }
         if (!firstDone) {
             firstDone = true;
             requestAt = now + 5_000L;
+        }
+        // No answer to the login request yet: ask again (every 20 s, a few times).
+        if (!answered && loginTries > 0 && loginTries < MAX_LOGIN_TRIES && requestAt == 0
+                && now - lastRequest >= MIN_REQUEST_GAP) {
+            requestAt = now;
         }
         // A countdown reached zero: ask once to learn whether the egg is ready.
         for (Slot s : slots) {
@@ -179,15 +228,23 @@ public final class Breeding {
         if (requestAt != 0 && now >= requestAt && now - lastRequest >= MIN_REQUEST_GAP) {
             requestAt = 0;
             lastRequest = now;
+            if (!answered) {
+                loginTries++;
+            }
             ClientMod.requestSlots();
         }
     }
 
+    /**
+     * Leaving the server or changing world. The slots are kept (and saved): the egg notice stays
+     * until the egg is collected, even where the guardería is not offered.
+     */
     public static void reset() {
-        slots = List.of();
         lastList = null;
         firstDone = false;
         requestAt = 0;
+        loginTries = 0;
+        answered = false;
         notice = null;
         eggReadyAt = 0;
     }
@@ -199,6 +256,15 @@ public final class Breeding {
             return;
         }
         lastList = list;
+        if (now - lastRequest < TRUST_MS) {
+            answered = true;
+        }
+        // DiosesMon clears its own copy when the world changes: an empty list nobody asked for
+        // must not wipe the eggs this mod remembers.
+        boolean asked = now - lastRequest < TRUST_MS;
+        if (list instanceof List<?> l0 && l0.isEmpty() && !asked && !slots.isEmpty()) {
+            return;
+        }
         List<Slot> out = new ArrayList<>();
         int total = ClientMod.breedingSeconds();
         if (list instanceof List<?> l) {
@@ -210,6 +276,65 @@ public final class Breeding {
             }
         }
         slots = List.copyOf(out);
+        save();
+    }
+
+    /** "Recogiste un huevo": that ready slot is gone right away (the server list confirms later). */
+    private static void dropOneReady(long now) {
+        List<Slot> out = new ArrayList<>(slots);
+        for (int i = 0; i < out.size(); i++) {
+            Slot s = out.get(i);
+            if (s.ready() || s.breeding() && s.left(now) == 0) {
+                out.remove(i);
+                slots = List.copyOf(out);
+                save();
+                return;
+            }
+        }
+    }
+
+    private static java.nio.file.Path file() {
+        return ModConfig.configDir == null ? null
+                : ModConfig.configDir.resolve("chatutilitiesdiosesmon").resolve("guarderia.json");
+    }
+
+    /** Slots saved by an earlier session (their countdown went on while the game was closed). */
+    private static synchronized void load() {
+        if (loaded) {
+            return;
+        }
+        loaded = true;
+        java.nio.file.Path f = file();
+        if (f == null || !java.nio.file.Files.exists(f)) {
+            return;
+        }
+        try {
+            Slot[] saved = new com.google.gson.Gson().fromJson(java.nio.file.Files.readString(f), Slot[].class);
+            if (saved != null && slots.isEmpty()) {
+                List<Slot> out = new ArrayList<>();
+                for (Slot s : saved) {
+                    if (s != null && s.state() != null) {
+                        out.add(s);
+                    }
+                }
+                slots = List.copyOf(out);
+            }
+        } catch (Exception ignored) {
+            // A broken file only loses the remembered eggs.
+        }
+    }
+
+    private static void save() {
+        java.nio.file.Path f = file();
+        if (f == null) {
+            return;
+        }
+        try {
+            java.nio.file.Files.createDirectories(f.getParent());
+            java.nio.file.Files.writeString(f, new com.google.gson.Gson().toJson(slots.toArray(new Slot[0])));
+        } catch (Exception ignored) {
+            // Not saved: the notice still works for this session.
+        }
     }
 
     /** "12:34" or "1:02:03". */

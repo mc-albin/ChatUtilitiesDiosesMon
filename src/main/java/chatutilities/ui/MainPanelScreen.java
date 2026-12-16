@@ -92,6 +92,9 @@ public class MainPanelScreen extends ScaledScreen {
             case GTS -> new ItemStack(Items.EMERALD);
             case PV -> new ItemStack(Items.BUNDLE);
             case ENDERCHEST -> new ItemStack(Items.ENDER_CHEST);
+            case DEXREWARDS -> item("cobblemon", "pokedex_red", Items.BOOK);
+            case CRIANZA -> item("cobblemon", "power_bracer", Items.GOLD_NUGGET);
+            case TPACCEPT -> new ItemStack(Items.ENDER_PEARL);
         };
     }
 
@@ -159,6 +162,23 @@ public class MainPanelScreen extends ScaledScreen {
     // ---- "what's new" walk ----
 
     private NewsTour tour;
+    /** "New event" pop-up, once per event, when no walk is showing. */
+    private chatutilities.ui.widget.EventShowcase showcase;
+    private long showcaseCheck;
+
+    private void openEvent(long id) {
+        for (Section s : sections) {
+            if (s instanceof chatutilities.ui.section.EventsSection ev) {
+                ev.openEvent(id);
+                if (current != ev) {
+                    select(ev);
+                } else {
+                    clearAndInit();
+                }
+                return;
+            }
+        }
+    }
 
     void tourDone() {
         tour = null;
@@ -227,6 +247,11 @@ public class MainPanelScreen extends ScaledScreen {
         }
         if (!ChatUtilitiesCore.TELEPORTS.pending().isEmpty() && now - ChatUtilitiesCore.lastTpNotice < window + 3000L) {
             s.current = sections.stream().filter(x -> x.id().equals("tp")).findFirst().orElse(s.current);
+        } else if (chat != null && now - chatutilities.core.friends.FriendsService.raidFriendAt() < window + 4_000L
+                && chatutilities.core.raids.RaidParty.invite() == null) {
+            chat.openRaidRoom();
+            s.current = chat;
+            chatutilities.core.friends.FriendsService.raidFriendSeen();
         } else if (chat != null && (chatutilities.core.raids.RaidParty.invite() != null
                 || chatutilities.core.raids.RaidParty.hasRecentFriendRequest(now))) {
             chat.openRaids();
@@ -260,7 +285,7 @@ public class MainPanelScreen extends ScaledScreen {
         return List.of(new ChatSection(), new TeleportSection(), new PaySection(),
                 new chatutilities.ui.section.FriendsSection(), new chatutilities.ui.section.StatsSection(),
                 new chatutilities.ui.section.HomesSection(), new chatutilities.ui.section.ProtectionsSection(),
-                new chatutilities.ui.section.TradeSection());
+                new chatutilities.ui.section.TradeSection(), new chatutilities.ui.section.EventsSection());
     }
 
     public <T extends Element & Drawable & Selectable> T addChild(T widget) {
@@ -364,6 +389,13 @@ public class MainPanelScreen extends ScaledScreen {
         if (q == QuickCommand.HATCH) {
             hatchButton = b;
         }
+        if (q == QuickCommand.TPACCEPT) {
+            // The head of whoever asked; the tooltip says who.
+            b.head(() -> {
+                var r = PlayerActions.newestIncoming();
+                return r == null ? null : r.nick();
+            }).tint(() -> Theme.SUCCESS);
+        }
         quickButtons.add(addDrawableChild(b));
         quickShown.add(q);
         return b;
@@ -381,6 +413,11 @@ public class MainPanelScreen extends ScaledScreen {
             return;
         }
         hatchOpen = false;
+        if (q == QuickCommand.TPACCEPT) {
+            PlayerActions.acceptNewestTp((t, col) -> ChatUtilitiesCore.notice(ChatUtilitiesCore.QuickKind.INFO, t));
+            clearAndInit();
+            return;
+        }
         ChatUtilitiesCore.quickRequested(q.command);
         ServerCommands.send(q.command);
     }
@@ -580,7 +617,7 @@ public class MainPanelScreen extends ScaledScreen {
             Section s = shown.get(k);
             int[] p = slot(d, k);
             sectionButtons.add(addDrawableChild(new UiButton(p[0], p[1], BAR_W, BAR_W, "", UiButton.Style.NAV,
-                    () -> select(s)).icon(s.icon()).tooltip(s.title() + "\nClic derecho y arrastra para moverla").selected(s == current)));
+                    () -> select(s)).icon(s.icon()).tooltip(s.title()).selected(s == current)));
         }
         secDock = d;
     }
@@ -677,7 +714,9 @@ public class MainPanelScreen extends ScaledScreen {
             int w = i == n - 1 ? px + 6 + inner - sx : names ? need[i] + spare : iconW;
             UiButton b = new UiButton(sx, sy, w, STRIP - 6, names ? s.tabLabel() : "", UiButton.Style.NAV,
                     () -> select(s)).icon(s.icon()).selected(s == current);
-            b.tooltip(names ? "Clic derecho y arrastra para moverla" : s.title() + "\nClic derecho y arrastra para moverla");
+            if (!names) {
+                b.tooltip(s.title());
+            }
             sectionButtons.add(addDrawableChild(b));
             sx += w + step;
         }
@@ -743,6 +782,11 @@ public class MainPanelScreen extends ScaledScreen {
             QuickCommand q = quickShown.get(i);
             UiButton b = quickButtons.get(i);
             b.active = ServerCommands.usable(q.literal());
+            if (q == QuickCommand.TPACCEPT) {
+                var r = PlayerActions.newestIncoming();
+                b.active = r != null;
+                b.tooltip(r == null ? "Aceptar TP" : "Aceptar TP de " + r.nick() + "\n" + r.kind().label);
+            }
             if (q == QuickCommand.AFK) {
                 b.tooltip(ChatUtilitiesCore.afk ? "Estás AFK ahora · " + ChatUtilitiesCore.afkElapsed() : "No estás AFK");
             }
@@ -894,6 +938,14 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseDraggedScaled(double mx, double my, int button, double dx, double dy) {
+        if (creatorPress) {
+            creatorMX = mx;
+            creatorMY = my;
+            if (Math.abs(mx - creatorSX) + Math.abs(my - creatorSY) > 3) {
+                creatorDrag = true;
+            }
+            return true;
+        }
         if (headPress) {
             headMX = mx;
             headMY = my;
@@ -918,6 +970,20 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseReleasedScaled(double mx, double my, int button) {
+        if (creatorPress) {
+            creatorPress = false;
+            if (creatorDrag) {
+                int[] sp = snapHead(mx, my);
+                creatorDrag = false;
+                chatutilities.core.config.ModConfig cfg = chatutilities.core.config.ModConfig.get();
+                cfg.creatorSide = sp[0];
+                cfg.creatorPos = sp[1];
+                chatutilities.core.config.ModConfig.save();
+            } else {
+                net.minecraft.util.Util.getOperatingSystem().open(chatutilities.core.live.Twitch.URL);
+            }
+            return true;
+        }
         if (headPress) {
             headPress = false;
             if (headDrag) {
@@ -1259,6 +1325,35 @@ public class MainPanelScreen extends ScaledScreen {
         c.getMatrices().pop();
     }
 
+    /** Christmas pixel art around the panel (see {@link Xmas}). */
+    private void renderXmas(DrawContext c) {
+        Xmas.batch(c, () -> drawXmas(c));
+    }
+
+    private void drawXmas(DrawContext c) {
+        long now = System.currentTimeMillis();
+        for (int[] t : tabRects) {
+            Xmas.snow(c, t[0], py, t[1]);
+        }
+        for (Dock d : new Dock[]{secDock, quickDock}) {
+            if (d != null) {
+                Xmas.snow(c, d.x, d.y, d.w);
+            }
+        }
+        // Lights along the top edge, right of the tabs, and under the panel's bottom edge.
+        int tabsEnd = px + 6;
+        for (int[] t : tabRects) {
+            tabsEnd = Math.max(tabsEnd, t[0] + t[1] + 6);
+        }
+        if (px + pw - 18 - tabsEnd > 40) {
+            Xmas.garland(c, tabsEnd, px + pw - 18, bodyY, false, now);
+        }
+        Xmas.holly(c, px + pw - 15, bodyY - 2);
+        Xmas.garland(c, px + 8, px + pw - 8, py + ph, true, now);
+        Xmas.flake(c, px - 3, py + ph - 4);
+        Xmas.flake(c, px + pw - 4, py + ph - 4);
+    }
+
     /** Plate of a dock with the grip: three small dots across its start. */
     private void renderDock(DrawContext c, Dock d, int body, int mouseX, int mouseY) {
         if (d == null) {
@@ -1317,6 +1412,9 @@ public class MainPanelScreen extends ScaledScreen {
         c.fill(px + 6, bodyY + HEADER, px + pw - 6, bodyY + HEADER + 1, Theme.BORDER);
         renderDock(c, secDock, body, mouseX, mouseY);
         renderDock(c, quickDock, body, mouseX, mouseY);
+        if (Xmas.on()) {
+            renderXmas(c);
+        }
         if (horizontal) {
             int lineY = py + ph - STRIP - 2;
             c.fill(px + 6, lineY, px + pw - 6, lineY + 1, Theme.BORDER);
@@ -1365,12 +1463,24 @@ public class MainPanelScreen extends ScaledScreen {
         }
         current.renderOverlay(c, mouseX, mouseY, delta);
         current.nameMenu().render(c, textRenderer, mouseX, mouseY);
+        current.messageMenu().render(c, textRenderer, mouseX, mouseY);
+        current.emojiPicker().render(c, textRenderer, mouseX, mouseY);
         renderHatch(c, mouseX, mouseY);
         renderDrag(c);
         drawUpdateCard(c, mouseX, mouseY);
         drawHeadTip(c, mouseX, mouseY);
+        drawCreatorTip(c, mouseX, mouseY);
         if (tour != null) {
             tour.render(c, textRenderer, mouseX, mouseY, width, height);
+        } else {
+            long now = System.currentTimeMillis();
+            if (showcase == null && now - showcaseCheck > 1000L) {
+                showcaseCheck = now;
+                showcase = chatutilities.ui.widget.EventShowcase.due(this::openEvent);
+            }
+            if (showcase != null) {
+                showcase.render(c, textRenderer, mouseX, mouseY, width, height);
+            }
         }
     }
 
@@ -1534,7 +1644,11 @@ public class MainPanelScreen extends ScaledScreen {
             Theme.round(c, tx, py, tw, TAB_H + 8, Theme.R_CARD, fill);
             c.disableScissor();
             if (sel) {
-                c.fill(tx + 3, py, tx + tw - 3, py + 1, Theme.ACCENT);
+                if (Xmas.on()) {
+                    Xmas.candy(c, tx + 3, py + 1, tw - 6);
+                } else {
+                    c.fill(tx + 3, py, tx + tw - 3, py + 1, Theme.ACCENT);
+                }
             }
             c.drawText(textRenderer, text, tx + pad / 2, py + 6, sel ? Theme.TEXT : hover ? Theme.MUTED : Theme.DIM, false);
             if (badge > 0) {
@@ -1554,6 +1668,11 @@ public class MainPanelScreen extends ScaledScreen {
         if (updateButton == null
                 && chatutilities.core.update.Updater.state() == chatutilities.core.update.Updater.State.AVAILABLE) {
             clearAndInit();
+        }
+        if (QuickCommand.TPACCEPT.shown() != quickShown.contains(QuickCommand.TPACCEPT)) {
+            // A TP request arrived or ended: show or hide its accept button.
+            clearAndInit();
+            return;
         }
         refreshQuick();
         current.tick();
@@ -1652,7 +1771,95 @@ public class MainPanelScreen extends ScaledScreen {
                 hover ? Theme.withAlpha(Theme.ACCENT, 0x99) : Theme.BORDER);
         net.minecraft.client.gui.PlayerSkinDrawer.draw(c,
                 chatutilities.core.players.PlayerHeads.get(chatutilities.core.ChatUtilitiesCore.self()), r[0] + 5, r[1] + 5, 16);
+        if (Xmas.on()) {
+            Xmas.batch(c, () -> Xmas.hat(c, r[0] + 5, r[1] + 5, 16));
+        }
         headHover = hover && !headDrag;
+        drawCreator(c, mouseX, mouseY);
+    }
+
+    // ---- creator's box: iAlbin73 on Twitch ----
+
+    private static final int TWITCH = 0xFF9146FF;
+    private boolean creatorHover;
+
+    private boolean creatorPress;
+    private boolean creatorDrag;
+    private double creatorSX;
+    private double creatorSY;
+    private double creatorMX;
+    private double creatorMY;
+
+    /**
+     * Its own place on the panel's frame once dragged (saved apart from the profile box);
+     * until then next to the profile box: below it on the sides (above when there is no room), right of it below the panel.
+     */
+    private int[] creatorRect() {
+        if (creatorDrag) {
+            int[] sp = snapHead(creatorMX, creatorMY);
+            return headAt(sp[0], sp[1]);
+        }
+        chatutilities.core.config.ModConfig cfg = chatutilities.core.config.ModConfig.get();
+        if (cfg.creatorSide != 0) {
+            return headAt(cfg.creatorSide, cfg.creatorPos);
+        }
+        int[] r = headRect();
+        if (r[1] == py + ph) {
+            int x = r[0] + MARK + 3 + MARK <= px + pw ? r[0] + MARK + 3 : r[0] - MARK - 3;
+            return new int[]{x, r[1], MARK, MARK};
+        }
+        int y = r[1] + MARK + 3 + MARK <= py + ph ? r[1] + MARK + 3 : r[1] - MARK - 3;
+        return new int[]{r[0], y, MARK, MARK};
+    }
+
+    private void drawCreator(DrawContext c, int mouseX, int mouseY) {
+        if (headDrag && chatutilities.core.config.ModConfig.get().creatorSide == 0) {
+            creatorHover = false;
+            return;
+        }
+        int[] r = creatorRect();
+        boolean hover = inside(r, mouseX, mouseY);
+        boolean live = chatutilities.core.live.Twitch.live();
+        long now = System.currentTimeMillis();
+        Theme.box(c, r[0], r[1], r[2], r[3], Theme.R_SMALL, Theme.panel(),
+                Theme.withAlpha(TWITCH, hover ? 0xFF : live ? 0xDD : 0x88));
+        Theme.box(c, r[0] + 3, r[1] + 3, r[2] - 6, r[3] - 6, Theme.R_SMALL, Theme.withAlpha(0, 0x70),
+                Theme.withAlpha(TWITCH, hover ? 0xAA : 0x55));
+        net.minecraft.client.gui.PlayerSkinDrawer.draw(c,
+                chatutilities.core.players.PlayerHeads.get(chatutilities.core.live.Twitch.NAME), r[0] + 5, r[1] + 5, 16);
+        if (live) {
+            // Live: a pixel dot on the corner that blinks twice every 3 seconds.
+            long t = now % 3000L;
+            boolean on = !(t >= 2300 && t < 2450) && !(t >= 2600 && t < 2750);
+            int dx = r[0] + r[2] - 8;
+            int dy = r[1] + 1;
+            c.fill(dx - 1, dy - 1, dx + 6, dy + 6, 0xFF101215);
+            c.fill(dx, dy, dx + 5, dy + 5, on ? 0xFFFF2A2A : 0xFF5A2A2E);
+            if (on) {
+                c.fill(dx + 1, dy + 1, dx + 2, dy + 2, 0xFFFFB0B0);
+            }
+        }
+        creatorHover = hover && !creatorDrag;
+    }
+
+    private void drawCreatorTip(DrawContext c, int mouseX, int mouseY) {
+        if (!creatorHover) {
+            return;
+        }
+        boolean live = chatutilities.core.live.Twitch.live();
+        var name = net.minecraft.text.Text.literal(chatutilities.core.live.Twitch.NAME)
+                .setStyle(net.minecraft.text.Style.EMPTY.withBold(true).withColor(TWITCH & 0xFFFFFF));
+        List<net.minecraft.text.Text> tip = List.of(
+                net.minecraft.text.Text.literal("Creador del mod ").withColor(Theme.TEXT & 0xFFFFFF).append(name),
+                live ? net.minecraft.text.Text.literal("\u25cf EN VIVO en Twitch")
+                        .setStyle(net.minecraft.text.Style.EMPTY.withBold(true).withColor(0xFF4D4D))
+                        : net.minecraft.text.Text.literal("\u25cf No est\u00e1 en vivo ahora").withColor(Theme.FAINT & 0xFFFFFF),
+                net.minecraft.text.Text.literal("Clic para ir a su canal").withColor(TWITCH & 0xFFFFFF),
+                net.minecraft.text.Text.literal("Arrastra para moverlo").withColor(Theme.FAINT & 0xFFFFFF));
+        c.getMatrices().push();
+        c.getMatrices().translate(0, 0, 500);
+        c.drawTooltip(textRenderer, tip, mouseX, mouseY);
+        c.getMatrices().pop();
     }
 
     private boolean headHover;
@@ -1674,10 +1881,30 @@ public class MainPanelScreen extends ScaledScreen {
             tour.click(mx, my, button);
             return true;
         }
+        if (showcase != null) {
+            if (!showcase.click(mx, my, button)) {
+                showcase = null;
+                showcaseCheck = System.currentTimeMillis();
+            }
+            return true;
+        }
         if (updateCard && (updateButton == null || !updateButton.isMouseOver(mx, my))) {
             updateCard = false;
         }
         if (current.nameMenu().mouseClicked(mx, my, button, current.menuHost())) {
+            return true;
+        }
+        if (current.messageMenu().mouseClicked(mx, my, button, current::messageStatus)) {
+            return true;
+        }
+        if (current.emojiPicker().mouseClicked(mx, my, button)) {
+            return true;
+        }
+        if (button == 0 && inside(creatorRect(), mx, my)) {
+            creatorPress = true;
+            creatorDrag = false;
+            creatorSX = creatorMX = mx;
+            creatorSY = creatorMY = my;
             return true;
         }
         if (button == 0 && inside(headRect(), mx, my)) {
@@ -1735,8 +1962,17 @@ public class MainPanelScreen extends ScaledScreen {
 
     @Override
     protected boolean mouseScrolledScaled(double mx, double my, double horizontalAmount, double vertical) {
+        if (showcase != null) {
+            return true;
+        }
         if (quickDock != null && quickDock.arrows > 0 && inside(quickDock, mx, my)) {
             scrollQuick(-(int) Math.signum(vertical));
+            return true;
+        }
+        if (current.emojiPicker().mouseScrolled(mx, my, vertical)) {
+            return true;
+        }
+        if (current.messageMenu().mouseScrolled(mx, my, vertical)) {
             return true;
         }
         return current.mouseScrolled(mx, my, vertical) || super.mouseScrolledScaled(mx, my, horizontalAmount, vertical);
@@ -1750,8 +1986,26 @@ public class MainPanelScreen extends ScaledScreen {
             }
             return true;
         }
+        if (showcase != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE && !showcase.next()) {
+                showcase = null;
+                showcaseCheck = System.currentTimeMillis();
+            }
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && dragMode != 0) {
             dragMode = 0;
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && current.emojiPicker().isOpen()) {
+            current.emojiPicker().close();
+            return true;
+        }
+        if (current.messageMenu().keyPressed(key, current::messageStatus)) {
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && current.messageMenu().isOpen()) {
+            current.messageMenu().close();
             return true;
         }
         if (key == GLFW.GLFW_KEY_ESCAPE && (current.nameMenu().isOpen() || hatchOpen)) {
@@ -1769,6 +2023,17 @@ public class MainPanelScreen extends ScaledScreen {
             return true;
         }
         return super.keyPressed(key, scan, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char ch, int modifiers) {
+        if (showcase != null) {
+            return true;
+        }
+        if (current.messageMenu().charTyped(ch)) {
+            return true;
+        }
+        return super.charTyped(ch, modifiers);
     }
 
     @Override

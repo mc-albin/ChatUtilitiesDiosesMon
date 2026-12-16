@@ -22,30 +22,30 @@ public final class NewsTour {
     }
 
     private static final List<Step> STEPS = List.of(
-            new Step("chat", -1, "body", "Grupos",
-                    "Chatea con hasta 9 amigos a la vez en la pestaña Grupos. Puedes tener hasta 3 grupos y "
-                            + "los últimos 30 mensajes se guardan 3 días. Ves quién está conectado y puedes responder mensajes."),
-            new Step("chat", -1, "body", "Pestañas a tu gusto",
-                    "Mantén clic derecho en una pestaña del chat y arrástrala para cambiar el orden. La nueva "
-                            + "pestaña Servidor junta tesoros, compras de la tienda, legendarios y sanciones."),
-            new Step(null, -1, "body", "Panel a tu medida",
-                    "Arrastra la esquina de abajo a la derecha para hacer el panel más grande o más pequeño. "
-                            + "Doble clic en la esquina lo deja como estaba. El tamaño de la letra está en Configuración, Chat."),
-            new Step(null, -1, null, "Rueda rápida",
-                    "Pulsa Ctrl+G mirando a un jugador para pedirle TP, pagarle, agregarlo o ver su perfil. "
-                            + "Sin mirar a nadie abre accesos rápidos: con + agregas acciones o un home. Arrastra para "
-                            + "ordenarlas. La tecla, o un botón del ratón, se cambia en Configuración, Chat."),
-            new Step("homes", -1, "body", "Modo editar en Hogares",
-                    "Pulsa Editar para arrastrar los hogares y ordenarlos o cambiar su ícono. Al terminar, pulsa Listo. "
-                            + "En Controles puedes poner una tecla para abrir tus homes o los del clan."),
-            new Step(null, -1, "head", "Perfil con tus números",
-                    "Al escanear a un jugador con la Pokédex, su perfil muestra shinies, legendarios, medallas, combates, "
-                            + "torre y Pokédex. Tus números aparecen cuando alguien con el mod te escanea."),
+            new Step("events", -1, "body", "Eventos",
+                    "Nueva sección Eventos: mira los próximos eventos del servidor, marca Me interesa y te avisamos "
+                            + "10 minutos antes. En Proponer puedes enviar tu evento con imagen y el enlace de tu canal."),
+            new Step("stats", -1, "body", "Legendarios",
+                    "El aviso de legendario ahora es una tarjeta navideña con el Pokémon, la cuenta atrás y quién lo capturó, en lugar de la barra. "
+                            + "En Estadísticas, pestaña Legendarios, queda el historial de capturas."),
+            new Step("chat", -1, "body", "Copiar, reenviar y emojis",
+                    "Clic derecho en un mensaje para copiarlo o reenviarlo a un grupo, a un amigo o a un jugador. "
+                            + "Con el botón de la carita eliges emojis por categorías. En privados los mensajes se separan por día."),
+            new Step("amigos", -1, "body", "Amigos favoritos",
+                    "Marca la estrella para dejar a un amigo arriba y arrastra para ordenar la lista. "
+                            + "Pulsa En línea para aparecer desconectado: tus amigos no te verán conectado."),
+            new Step(null, -1, null, "Raids renovadas",
+                    "Raids tiene dos páginas: Mi sala, con el Pokémon en grande y el lobby con cabezas, y Anuncios, "
+                            + "con los mensajes de raid. Si un amigo está en una raid con hueco, te avisamos y puedes unirte desde Mi sala."),
             new Step(null, -1, null, "Más cosas",
-                    "Abre todos los huevos con un clic, ignora jugadores desde el menú de su nombre y deja pasar "
-                            + "solo los privados de tus amigos. Hay avisos para ofertas nuevas y protecciones."),
-            new Step(null, -1, null, "¡Eso es todo!",
-                    "Disfruta lo nuevo. Pasa el ratón por encima de cada opción de la configuración para ver qué hace."));
+                    "El aviso de huevo listo se mantiene hasta que lo recojas, con un contador de huevos esperando. Botón para "
+                            + "aceptar TP en los accesos rápidos, Recompensas Pokédex y Crianza. Ahora puedes renombrar grupos, "
+                            + "ver tu equipo con el panel abierto y moverlo en el editor de avisos."),
+            new Step(null, -1, null, "Directos del creador",
+                    "Junto a tu perfil está la caja de iAlbin73, el creador del mod. Cuando está en vivo en Twitch "
+                            + "tiene un punto rojo. Haz clic para ir a su canal o arrástrala para moverla."),
+            new Step(null, -1, null, "¡Feliz Navidad!",
+                    "Hasta el 6 de enero el panel trae adornos con luces. Se apagan o se quitan en Configuración, Tema."));
 
     private static final int BOX_W = 230;
     private static final Identifier ICON = Identifier.of(ChatUtilitiesCore.MOD_ID, "icon.png");

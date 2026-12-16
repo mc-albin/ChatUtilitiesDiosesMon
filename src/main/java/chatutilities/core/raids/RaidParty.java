@@ -177,7 +177,25 @@ public final class RaidParty {
     }
 
     /** Opens DiosesMon's own raid lobby screen, the same as its key (H by default). */
+    /**
+     * Opens DiosesMon's raid room, like its own key. Its client opens the room only when no other
+     * screen is open (verified in diosesmon-1.7.16 RaidsClientModule.onLobbyState), so our panel
+     * is closed first; otherwise the room waited until the panel was closed by hand.
+     */
     public static boolean openLobby() {
+        if (ClientMod.network() == null) {
+            return false;
+        }
+        if (lobby(chatutilities.core.ChatUtilitiesCore.self()) == null && invite() == null) {
+            // Nothing to open: say so instead of closing the screen for nothing.
+            chatutilities.core.ChatUtilitiesCore.notice(chatutilities.core.ChatUtilitiesCore.QuickKind.INFO,
+                    "No est\u00e1s en ninguna sala de raid");
+            return true;
+        }
+        net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
+        if (mc.currentScreen != null) {
+            mc.setScreen(null);
+        }
         return ClientMod.openLobby();
     }
 

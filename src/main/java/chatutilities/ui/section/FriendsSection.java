@@ -357,6 +357,20 @@ public class FriendsSection extends Section {
                     status(cfg.shareRaid ? "Tus amigos ver\u00e1n tu raid y podr\u00e1n pedir unirse."
                             : "Tus amigos ya no ven tu raid.", Theme.MUTED);
                 });
+        // Appear offline to friends: green while they see you, red while hidden.
+        boolean hidden = chatutilities.core.config.ModConfig.get().appearOffline;
+        String hideLabel = hidden ? "Desconectado" : "En línea";
+        int hideW = tr.getWidth(hideLabel) + 10;
+        if (raidEnd + 4 + hideW <= x + w) {
+            relief(c, raidEnd + 4, y + 1, hideW, hideLabel, hidden ? Theme.DANGER : Theme.SUCCESS, mouseX, mouseY, () -> {
+                chatutilities.core.config.ModConfig cfg = chatutilities.core.config.ModConfig.get();
+                cfg.appearOffline = !cfg.appearOffline;
+                chatutilities.core.config.ModConfig.save();
+                FriendsService.appearOffline(cfg.appearOffline);
+                status(cfg.appearOffline ? "Tus amigos te ven desconectado." : "Tus amigos te ven en línea.", Theme.MUTED);
+            });
+            raidEnd += 4 + hideW;
+        }
         String badge = s.premium() ? "Premium" : "No premium";
         // Only when it fits beside the raid button.
         if (x + w - tr.getWidth(badge) >= raidEnd + 6) {
@@ -416,8 +430,18 @@ public class FriendsSection extends Section {
         c.getMatrices().pop();
     }
 
+    /** Friend being dragged to a new place (left button held on its row), or null. */
+    private String dragName;
+    private double dragStartY;
+    private boolean dragMoved;
+    /** Rows of the friend list as drawn: y and name, to drop a dragged friend. */
+    private final List<Object[]> friendRowsY = new ArrayList<>();
+    private List<Friend> shownFriends = List.of();
+
     private void renderFriendList(DrawContext c, Snapshot s, int mouseX, int mouseY) {
-        List<Friend> list = s.friends();
+        List<Friend> list = chatutilities.core.friends.Favorites.sort(s.friends());
+        shownFriends = list;
+        friendRowsY.clear();
         if (list.isEmpty()) {
             c.drawText(tr, "Aún no tienes amigos agregados.", listX + 4, listY + 6, Theme.MUTED, false);
             c.drawText(tr, tr.trimToWidth("Pasa tu código o agrega a alguien por su código o nombre.", listW - 8),
@@ -438,10 +462,21 @@ public class FriendsSection extends Section {
             if (f.raid() != null) {
                 Theme.round(c, listX + 2, ry + 4, 2, ROW - 10, 1, Theme.GOLD);
             }
+            friendRowsY.add(new Object[]{ry, f.name()});
+            if (dragMoved && f.name().equals(dragName)) {
+                Theme.outline(c, listX, ry, listW, ROW - 2, Theme.R_SMALL, Theme.ACCENT);
+            }
             PlayerSkinDrawer.draw(c, PlayerHeads.get(f.name()), listX + 7, ry + 4, 16);
             int tx = listX + 28;
             c.drawText(tr, f.name(), tx, ry + 3, f.online() ? Theme.TEXT : Theme.DIM, false);
             c.drawText(tr, "●", tx + tr.getWidth(f.name()) + 4, ry + 3, f.online() ? Theme.SUCCESS : Theme.FAINT, false);
+            // Star: favourite or not (favourites go first everywhere).
+            boolean fav = chatutilities.core.friends.Favorites.is(f.name());
+            int sx = tx + tr.getWidth(f.name()) + 12;
+            boolean onStar = mouseX >= sx - 1 && mouseX < sx + 9 && mouseY >= ry + 1 && mouseY < ry + 12;
+            c.drawText(tr, fav ? "★" : "☆", sx, ry + 3, fav ? 0xFFFFD34D : onStar ? Theme.TEXT : Theme.FAINT, false);
+            String starName = f.name();
+            hits.add(new Hit(sx - 1, ry + 1, 10, 11, () -> chatutilities.core.friends.Favorites.toggle(starName)));
 
             // Buttons, right to left.
             int bx = listX + listW - 6;
@@ -620,7 +655,61 @@ public class FriendsSection extends Section {
                 return true;
             }
         }
+        // Pressed on a friend row (not a button): it may be dragged to a new place.
+        if (tab == Tab.FRIENDS && mx >= listX && mx < listX + listW) {
+            for (Object[] r : friendRowsY) {
+                int ry = (Integer) r[0];
+                if (my >= ry && my < ry + ROW - 2) {
+                    dragName = (String) r[1];
+                    dragStartY = my;
+                    dragMoved = false;
+                    return true;
+                }
+            }
+        }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button) {
+        if (dragName == null) {
+            return false;
+        }
+        if (Math.abs(my - dragStartY) > 4) {
+            dragMoved = true;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        if (dragName == null) {
+            return false;
+        }
+        String name = dragName;
+        dragName = null;
+        if (!dragMoved) {
+            return true;
+        }
+        dragMoved = false;
+        // Dropped on another row: take its place. Below the last row: go last.
+        String before = null;
+        boolean found = false;
+        for (Object[] r : friendRowsY) {
+            int ry = (Integer) r[0];
+            if (my < ry + (ROW - 2) / 2.0) {
+                before = (String) r[1];
+                found = true;
+                break;
+            }
+        }
+        if (!found && !friendRowsY.isEmpty() && my < (Integer) friendRowsY.get(0)[0]) {
+            before = (String) friendRowsY.get(0)[1];
+        }
+        if (!name.equals(before)) {
+            chatutilities.core.friends.Favorites.move(shownFriends, name, before);
+        }
+        return true;
     }
 
     @Override

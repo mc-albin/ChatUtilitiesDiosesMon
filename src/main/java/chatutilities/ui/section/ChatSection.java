@@ -90,6 +90,8 @@ public class ChatSection extends Section {
     /** Words typed in the search box; shared by every tab. */
     private String query = "";
     private View view = View.GENERAL;
+    /** Message area for the Christmas backdrop, or null (Raids, Grupos). */
+    private int[] backdrop;
     /** Tab where "Respondiendo a…" was started, and the bar's place (x, y, w). */
     private View replyView;
     private int barX;
@@ -267,6 +269,12 @@ public class ChatSection extends Section {
     // ---- section metadata ----
 
     @Override
+    public int minBodyH() {
+        // Raids: the raid card on top, then the messages and the lobby with its heads.
+        return view == View.RAIDS ? 230 : super.minBodyH();
+    }
+
+    @Override
     public String id() {
         return "chat";
     }
@@ -363,6 +371,7 @@ public class ChatSection extends Section {
     protected void build() {
         PEERS = Math.max(96, Math.min(144, w / 3));
         input = null;
+        backdrop = null;
         if (view == View.GROUPS) {
             groups.build(tr, x, y, w, h);
             return;
@@ -413,15 +422,18 @@ public class ChatSection extends Section {
             ix = x + PEERS + 8;
             iw = w - PEERS - 8;
             bubbles.setBounds(ix, y, iw, h - INPUT_H - 6 - bar);
+            backdrop = new int[]{ix, y, iw, h - INPUT_H - 6 - bar};
         } else if (view == View.RAIDS) {
             raids.build(tr, x, y, w, y + h - INPUT_H - 6, y + h);
             iw = w - RaidsPane.SIDE - 6;
         } else if (view == View.SERVER) {
             // Announcements only: no message box.
             list().setBounds(x, y, w, h);
+            backdrop = new int[]{x, y, w, h};
             return;
         } else {
             list().setBounds(x, y, w, h - INPUT_H - 6 - bar);
+            backdrop = new int[]{x, y, w, h - INPUT_H - 6 - bar};
         }
         barX = ix;
         barW = iw;
@@ -436,7 +448,14 @@ public class ChatSection extends Section {
         // Share a Pokémon card: Privados (with a conversation open), Clan and Alianza.
         boolean poke = view == View.CLAN || view == View.ALLY || view == View.PRIVATE && !target.isEmpty();
         int pk = poke ? (INPUT_H + 4) * 2 : 0;
-        input = add(new UiField(tr, ix, y + h - INPUT_H, iw - 62 - pk, INPUT_H, hint));
+        // Emojis only where everyone talking has the mod in mind: Clan, Alianza and Privados.
+        boolean emoji = view == View.CLAN || view == View.ALLY || view == View.PRIVATE;
+        int em = emoji ? INPUT_H + 4 : 0;
+        input = add(new UiField(tr, ix, y + h - INPUT_H, iw - 62 - pk - em, INPUT_H, hint));
+        emojiPicker.close();
+        if (emoji) {
+            emojiButton(ix + iw - 62 - pk - em, y + h - INPUT_H, INPUT_H, () -> input);
+        }
         input.setText(drafts.getOrDefault(view, ""));
         View v = view;
         input.setChangedListener(s -> drafts.put(v, s));
@@ -552,7 +571,8 @@ public class ChatSection extends Section {
         var snap = chatutilities.core.friends.FriendsService.snapshot();
         List<String> online = new java.util.ArrayList<>();
         if (snap != null) {
-            for (var f : snap.friends()) {
+            // Favourites first, in the order set in Amigos.
+            for (var f : chatutilities.core.friends.Favorites.sort(snap.friends())) {
                 if (f.online()) {
                     online.add(f.name());
                 }
@@ -565,16 +585,43 @@ public class ChatSection extends Section {
             }
             rows.add(new PeerRow(PeerRow.TITLE, "Conversaciones"));
         }
+        // A friend online is listed once, above; their conversation is not repeated here.
+        java.util.Set<String> listed = new java.util.HashSet<>();
+        for (String n : online) {
+            listed.add(n.toLowerCase(java.util.Locale.ROOT));
+        }
         for (String p : ChatUtilitiesCore.LOG.peers()) {
-            rows.add(new PeerRow(PeerRow.PEER, p));
+            if (!listed.contains(p.toLowerCase(java.util.Locale.ROOT))) {
+                rows.add(new PeerRow(PeerRow.PEER, p));
+            }
         }
         return rows;
+    }
+
+    /** True when the player is on the server's player list (or the list is not known yet). */
+    private static boolean connected(String name) {
+        List<String> tab = chatutilities.core.players.PlayerDirectory.tabNames();
+        if (tab.isEmpty()) {
+            return true;
+        }
+        for (String n : tab) {
+            if (n.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Opens the Raids tab (key pressed while a raid invitation is open, to accept it). */
     public void openRaids() {
         nameMenu.close();
         view = View.RAIDS;
+    }
+
+    /** Opens Raids on Mi sala (panel key on a friend's raid notice: their card has Unirme). */
+    public void openRaidRoom() {
+        openRaids();
+        RaidsPane.showRoom();
     }
 
     /** Opens a conversation (from Raids, TP or the conversation list). */
@@ -595,6 +642,10 @@ public class ChatSection extends Section {
     private void choose(String name) {
         if (!ChatText.validName(name)) {
             status("Nombre de jugador no válido.", Theme.WARN);
+            return;
+        }
+        // Clicking the conversation already open changes nothing: no rebuild of the panel.
+        if (view == View.PRIVATE && name.equalsIgnoreCase(target)) {
             return;
         }
         openPrivate(name);
@@ -639,11 +690,21 @@ public class ChatSection extends Section {
                     status("No tienes clan en este servidor.", Theme.DANGER);
                     return;
                 }
+                if (view == View.ALLY) {
+                    // Same server channel as Clan: the mark keeps it in Alianza (here and for other mods).
+                    chatutilities.core.chat.AllyMarks.sent(text);
+                }
                 ServerCommands.send("clan chat " + text);
             }
             case PRIVATE -> {
                 if (target.isEmpty()) {
                     status("Primero elige una conversación.", Theme.WARN);
+                    return;
+                }
+                if (!connected(target)) {
+                    // Not on the server's player list: the message would be lost. The text stays in the box.
+                    status(target + " no está conectado al servidor.", Theme.DANGER);
+                    ChatUtilitiesCore.notice(ChatUtilitiesCore.QuickKind.INFO, target + " no está conectado");
                     return;
                 }
                 ServerCommands.send(ServerCommands.privateCommand() + " " + target + " " + text);
@@ -707,11 +768,16 @@ public class ChatSection extends Section {
             }
         }
         long rev = ChatUtilitiesCore.LOG.revision();
+        int[] bd = backdrop;
+        if (bd != null && chatutilities.ui.Xmas.on()) {
+            // Christmas: faint snow behind the messages, drawn first so it stays under them.
+            chatutilities.ui.Xmas.batch(c, () -> chatutilities.ui.Xmas.backdrop(c, bd[0], bd[1], bd[2], bd[3]));
+        }
         switch (view) {
             case GENERAL -> showFiltered(c, generalList, rev, ChatLog.Channel.GENERAL,
                     e -> e.type() == MessageType.PLAYER || e.type() == MessageType.LEGENDARY, mouseX, mouseY);
             case CLAN -> showFiltered(c, clanList, rev, ChatLog.Channel.CLAN, e -> !ChatLog.isAlly(e), mouseX, mouseY);
-            case ALLY -> showFiltered(c, allyList, rev, ChatLog.Channel.CLAN, e -> ChatLog.isAlly(e) || e.fromMe(), mouseX, mouseY);
+            case ALLY -> showFiltered(c, allyList, rev, ChatLog.Channel.CLAN, ChatLog::isAlly, mouseX, mouseY);
             case TRADE -> showFiltered(c, tradeList, rev, ChatLog.Channel.GENERAL,
                     e -> e.type() == MessageType.PLAYER && RaidChat.isTrade(e.body()), mouseX, mouseY);
             case RAIDS -> raids.render(c, mouseX, mouseY);
@@ -827,7 +893,8 @@ public class ChatSection extends Section {
             c.drawText(tr, shown, x + 16, ry + 3, nameColor, false);
             int mark = x + 18 + tr.getWidth(shown);
             if (friend) {
-                c.drawText(tr, "\u25cf", mark, ry + 3, Theme.SUCCESS, false);
+                boolean fav = chatutilities.core.friends.Favorites.is(p);
+                c.drawText(tr, fav ? "\u2605" : "\u25cf", mark, ry + 3, fav ? 0xFFFFD34D : Theme.SUCCESS, false);
                 mark += 8;
             }
             drawModMark(c, mark, ry + 2, chatutilities.core.friends.ModPresence.of(p));
@@ -964,7 +1031,19 @@ public class ChatSection extends Section {
                 openNameMenu(e.sender(), mx, my);
                 return true;
             }
+            ChatEntry m = list().entryAt(mx, my);
+            if (m != null) {
+                openMessageMenu(m, mx, my);
+                return true;
+            }
             return false;
+        }
+        if (button == 1 && view == View.PRIVATE) {
+            ChatEntry m = bubbles.entryAt(mx, my);
+            if (m != null) {
+                openMessageMenu(m, mx, my);
+                return true;
+            }
         }
         int listTop = y + 20;
         if (view != View.PRIVATE || mx < x || mx >= x + PEERS || my < listTop) {

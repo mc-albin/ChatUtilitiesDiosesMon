@@ -51,6 +51,7 @@ public abstract class ScaledScreen extends Screen {
 
     @Override
     public final void render(DrawContext c, int mouseX, int mouseY, float delta) {
+        long t0 = chatutilities.core.Perf.start();
         Theme.uiScale = ui;
         var m = c.getMatrices();
         m.push();
@@ -62,6 +63,7 @@ public abstract class ScaledScreen extends Screen {
             Theme.uiScale = 1f;
         }
         renderUnscaled(c, mouseX, mouseY, delta);
+        chatutilities.core.Perf.end(chatutilities.core.Perf.Part.PANEL, t0);
     }
 
     protected abstract void renderScaled(DrawContext c, int mouseX, int mouseY, float delta);

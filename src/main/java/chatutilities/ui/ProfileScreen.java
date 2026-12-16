@@ -56,6 +56,8 @@ public class ProfileScreen extends Screen {
     private final ModelWidget[] slotModels = new ModelWidget[Profiles.TOP];
     private final PokeCard[] slotOf = new PokeCard[Profiles.TOP];
     private UiButton saveBtn;
+    /** Drawing scale of the whole screen: below 1 when the book does not fit. */
+    private float k = 1f;
 
     public ProfileScreen(Screen parent, String name) {
         super(Text.literal("Perfil"));
@@ -104,6 +106,12 @@ public class ProfileScreen extends Screen {
 
     @Override
     protected void init() {
+        // Big GUI scales (x4 on 1080p): the whole book is drawn smaller so it fits on screen.
+        k = Math.min(1f, Math.min((width - 8f) / W, (height - 8f) / H));
+        if (k < 1f) {
+            width = (int) Math.floor(width / k);
+            height = (int) Math.floor(height / k);
+        }
         px = (width - W) / 2;
         py = (height - H) / 2;
         model = null;
@@ -165,10 +173,32 @@ public class ProfileScreen extends Screen {
         c.fill(px + PAGE - 1, py + 6, px + PAGE + 1, py + H - 6, Theme.withAlpha(Theme.ACCENT, 0x55));
         c.fill(px + PAGE - 6, py + 4, px + PAGE - 1, py + H - 4, Theme.withAlpha(0, 0x28));
         c.fill(px + PAGE + 1, py + 4, px + PAGE + 6, py + H - 4, Theme.withAlpha(0, 0x28));
+        if (Xmas.on()) {
+            // Christmas: snow on the book, a garland over the spine edge, holly in the corners.
+            long now = System.currentTimeMillis();
+            Xmas.batch(c, () -> {
+                Xmas.snow(c, px, py, W);
+                Xmas.garland(c, px + 14, px + W - 14, py + H, true, now);
+                Xmas.holly(c, px + PAGE - 7, py - 3);
+                Xmas.flake(c, px - 3, py + H - 4);
+                Xmas.flake(c, px + W - 4, py + H - 4);
+            });
+        }
     }
 
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
+        if (k >= 1f) {
+            renderBook(c, mouseX, mouseY, delta);
+            return;
+        }
+        c.getMatrices().push();
+        c.getMatrices().scale(k, k, 1f);
+        renderBook(c, (int) (mouseX / k), (int) (mouseY / k), delta);
+        c.getMatrices().pop();
+    }
+
+    private void renderBook(DrawContext c, int mouseX, int mouseY, float delta) {
         super.render(c, mouseX, mouseY, delta);
         boolean closeHover = mouseX >= px + W - 18 && mouseX < px + W - 4 && mouseY >= py + 4 && mouseY < py + 18;
         c.drawText(textRenderer, "✕", px + W - 15, py + 7, closeHover ? Theme.BRIGHT : Theme.DIM, false);
@@ -176,6 +206,9 @@ public class ProfileScreen extends Screen {
         Profiles.Profile p = shown();
         // Left page: who.
         PlayerSkinDrawer.draw(c, PlayerHeads.get(name), px + 12, py + 12, 32);
+        if (Xmas.on()) {
+            Xmas.batch(c, () -> Xmas.hat(c, px + 12, py + 12, 32));
+        }
         // Long names are cut so the name and its icon stay inside the page.
         String shownName = textRenderer.trimToWidth(name, PAGE - 52 - 22);
         c.drawText(textRenderer, shownName, px + 52, py + 14, Theme.BRIGHT, true);
@@ -473,6 +506,30 @@ public class ProfileScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        return clicked(mx / k, my / k, button);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        return super.mouseReleased(mx / k, my / k, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        return super.mouseDragged(mx / k, my / k, button, dx / k, dy / k);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double h, double v) {
+        return super.mouseScrolled(mx / k, my / k, h, v);
+    }
+
+    @Override
+    public void mouseMoved(double mx, double my) {
+        super.mouseMoved(mx / k, my / k);
+    }
+
+    private boolean clicked(double mx, double my, int button) {
         if (button == 0 && mx >= px + W - 18 && mx < px + W - 4 && my >= py + 4 && my < py + 18) {
             close();
             return true;

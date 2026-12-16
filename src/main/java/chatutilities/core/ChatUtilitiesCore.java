@@ -121,6 +121,7 @@ public final class ChatUtilitiesCore {
         chatutilities.core.friends.FriendsService.onServerLine(clean);
         chatutilities.core.breeding.Breeding.onLine(clean, now);
         if (!clean.contains("\u00bb")) {
+            chatutilities.core.legend.Legends.onLine(clean, now);
             java.util.regex.Matcher lm = LEGEND_SPAWN.matcher(clean);
             if (lm.find()) {
                 lastLegend = new Legend(lm.group(1).strip(), lm.group(2).strip(), now);
@@ -336,6 +337,9 @@ public final class ChatUtilitiesCore {
         RaidParty.tick(System.currentTimeMillis());
         chatutilities.core.friends.FriendsService.tick();
         chatutilities.core.breeding.Breeding.tick(chatutilities.core.friends.FriendsService.loggedIn());
+        chatutilities.core.events.Events.tick(System.currentTimeMillis());
+        chatutilities.core.live.Twitch.tick(System.currentTimeMillis());
+        chatutilities.core.legend.LegendBar.tick(System.currentTimeMillis());
         chatutilities.ui.section.HomesSection.watchClanMenu();
         PlayerDirectory.tick();
         PAYS.expire(System.currentTimeMillis());

@@ -19,7 +19,8 @@ import java.util.List;
 
 /**
  * Private conversation drawn as chat bubbles: received messages on the left with the player's
- * head, your messages on the right in gold. Bottom-anchored, scrolls by pixels.
+ * head, your messages on the right in gold. Bottom-anchored, scrolls by pixels. A centred label
+ * ("Hoy", "Ayer", "Lunes", "3 de diciembre") opens each day, like WhatsApp.
  */
 public class BubbleListView {
     private static final int LINE = 10;
@@ -27,11 +28,16 @@ public class BubbleListView {
     private static final int GAP = 4;
     private static final int HEAD = 8;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
+    private static final java.util.Locale ES = new java.util.Locale("es");
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d 'de' MMMM", ES);
+    private static final DateTimeFormatter DATE_YEAR = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", ES);
+    /** Height of the day label above the first message of a day. */
+    private static final int DAY_H = 18;
 
+    /** {@code day}: label of the day this bubble opens, or "" when it is not the first of its day. */
     private record Bubble(ChatEntry entry, boolean mine, String peer, List<OrderedText> lines, int width, String time,
                           int height, chatutilities.core.chat.Replies.Quote quote, String quoteText,
-                          chatutilities.core.pokemon.PokeCard card, net.minecraft.item.ItemStack item) {
+                          chatutilities.core.pokemon.PokeCard card, net.minecraft.item.ItemStack item, String day) {
         boolean shared() {
             return card != null || item != null;
         }
@@ -137,14 +143,17 @@ public class BubbleListView {
 
     private void renderInner(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries) {
         // Room left for the time beside the bubble, so it is never cut on narrow panels.
-        int timeRoom = tr.getWidth("00/00 00:00") + 10;
+        int timeRoom = tr.getWidth("00:00") + 10;
         int maxText = Math.max(40, Math.min((int) (w * 0.68f), w - timeRoom - 6) - PAD * 2);
         key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
         key = key * 1_000_003L + chatutilities.core.pokemon.PokeShares.version();
+        // "Hoy" becomes "Ayer" at midnight.
+        key = key * 1_000_003L + LocalDate.now().toEpochDay();
         if (key != cacheKey || w != cacheWidth) {
             List<Bubble> out = new ArrayList<>();
             int sum = 0;
             LocalDate today = LocalDate.now();
+            LocalDate lastDay = null;
             for (ChatEntry e : entries) {
                 boolean mine = e.type() == MessageType.PRIVATE_OUT;
                 chatutilities.core.pokemon.PokeCard card = chatutilities.core.pokemon.PokeShares.of(e);
@@ -156,8 +165,10 @@ public class BubbleListView {
                     lw = Math.max(lw, tr.getWidth(l));
                 }
                 Instant at = Instant.ofEpochMilli(e.time());
-                boolean isToday = at.atZone(ZoneId.systemDefault()).toLocalDate().equals(today);
-                String time = (isToday ? TIME : DAY).format(at);
+                LocalDate date = at.atZone(ZoneId.systemDefault()).toLocalDate();
+                String day = date.equals(lastDay) ? "" : dayLabel(date, today);
+                lastDay = date;
+                String time = TIME.format(at);
                 int bh = shared ? CARD_H + PAD * 2 : lines.size() * LINE + PAD * 2 - 1;
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
                 String qt = "";
@@ -166,8 +177,8 @@ public class BubbleListView {
                     lw = Math.max(lw, Math.max(tr.getWidth(qt), tr.getWidth(q.sender())) + 8);
                     bh += QUOTE_H + 2;
                 }
-                out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt, card, item));
-                sum += bh + GAP;
+                out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt, card, item, day));
+                sum += bh + GAP + (day.isEmpty() ? 0 : DAY_H);
             }
             bubbles = out;
             total = sum;
@@ -198,6 +209,12 @@ public class BubbleListView {
             if (by <= y + h) {
                 drawBubble(c, tr, b, by);
             }
+            if (!b.day().isEmpty()) {
+                by -= DAY_H;
+                if (by <= y + h && by + DAY_H >= y) {
+                    drawDay(c, tr, b.day(), by);
+                }
+            }
             by -= GAP;
         }
         c.disableScissor();
@@ -210,6 +227,36 @@ public class BubbleListView {
     }
 
     private int[] jump;
+
+    /** "Hoy", "Ayer", the weekday within the last week, otherwise "3 de diciembre" (with the year if not this one). */
+    private static String dayLabel(LocalDate d, LocalDate today) {
+        long ago = java.time.temporal.ChronoUnit.DAYS.between(d, today);
+        if (ago == 0) {
+            return "Hoy";
+        }
+        if (ago == 1) {
+            return "Ayer";
+        }
+        if (ago > 1 && ago < 7) {
+            String w = d.getDayOfWeek().getDisplayName(java.time.format.TextStyle.FULL, ES);
+            return Character.toUpperCase(w.charAt(0)) + w.substring(1);
+        }
+        return (d.getYear() == today.getYear() ? DATE : DATE_YEAR).format(d);
+    }
+
+    /** Day label: a small pill in the middle with a thin line on each side. */
+    private void drawDay(DrawContext c, TextRenderer tr, String label, int top) {
+        int tw = tr.getWidth(label);
+        int pw = tw + 12;
+        int px = x + (w - pw) / 2;
+        int py = top + 3;
+        int mid = py + 6;
+        int line = Theme.withAlpha(Theme.BORDER_STRONG, 0xA0);
+        c.fill(x + 10, mid, px - 6, mid + 1, line);
+        c.fill(px + pw + 6, mid, x + w - 10, mid + 1, line);
+        Theme.box(c, px, py, pw, 13, 6, Theme.withAlpha(Theme.BASE, 0xE0), Theme.withAlpha(Theme.BORDER_STRONG, 0xC0));
+        c.drawText(tr, label, px + 6, py + 3, Theme.DIM, false);
+    }
 
     /** Click on the "↓ Bajar" button: back to the newest message. */
     public boolean clickJump(double mx, double my) {

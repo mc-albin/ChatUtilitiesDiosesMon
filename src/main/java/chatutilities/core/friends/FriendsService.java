@@ -152,6 +152,39 @@ public final class FriendsService {
         return error;
     }
 
+    private static volatile String raidFriend = "";
+    private static volatile long raidFriendAt;
+
+    /** Friend whose raid was announced last, and when (the panel key then opens Raids, Mi sala). */
+    public static String raidFriend() {
+        return raidFriend;
+    }
+
+    public static long raidFriendAt() {
+        return raidFriendAt;
+    }
+
+    /** The friend's raid notice was opened: it goes away, whether you join or not. */
+    public static void raidFriendSeen() {
+        raidFriendAt = 0;
+        chatutilities.core.Notices.dismiss(chatutilities.core.Notices.Kind.RAID);
+    }
+
+    /** A friend just opened or joined a raid with room: a notice to ask to join, unless you are in one. */
+    private static void friendRaid(Friend f) {
+        net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
+        mc.execute(() -> {
+            if (chatutilities.core.raids.RaidParty.lobby(chatutilities.core.ChatUtilitiesCore.self()) != null) {
+                return;
+            }
+            raidFriend = f.name();
+            raidFriendAt = System.currentTimeMillis();
+            chatutilities.core.Notices.push(chatutilities.core.Notices.Kind.RAID, "\u2665 " + f.name() + " EST\u00c1 EN RAID",
+                    (f.raid().stars() > 0 ? f.raid().stars() + "\u2605 " : "") + (f.raid().pokemon().isEmpty() ? "Raid" : f.raid().pokemon())
+                            + (f.raid().max() > 0 ? " \u00b7 " + f.raid().members() + "/" + f.raid().max() : ""));
+        });
+    }
+
     public static Snapshot snapshot() {
         return snapshot;
     }
@@ -169,6 +202,24 @@ public final class FriendsService {
 
     public static String lastIncomingName() {
         return lastIncomingName;
+    }
+
+    /** What the newest friends notice is about. */
+    public enum IncomingKind { DEVICE, REQUEST, ACCEPTED, PENDING }
+
+    private static volatile IncomingKind lastIncomingKind = IncomingKind.REQUEST;
+    /** Requests waiting when you connected (for the PENDING notice). */
+    private static volatile int pendingAtLogin;
+    /** Players you had asked, and your friends, in the last state: to see who accepted. */
+    private static final Set<String> lastOutgoing = new HashSet<>();
+    private static final Set<String> lastFriends = new HashSet<>();
+
+    public static IncomingKind lastIncomingKind() {
+        return lastIncomingKind;
+    }
+
+    public static int pendingAtLogin() {
+        return pendingAtLogin;
     }
 
     public static boolean isFriend(String name) {
@@ -306,6 +357,8 @@ public final class FriendsService {
         if (status != next || snapshot != null) {
             snapshot = null;
             seenIncoming.clear();
+            lastOutgoing.clear();
+            lastFriends.clear();
             seenInit = false;
             lastRaidSig = null;
         }
@@ -429,7 +482,8 @@ public final class FriendsService {
 
     /** Opens the socket with a session token; false when this attempt is no longer current. */
     private static boolean openSocket(String url, String session, int gen) throws Exception {
-        String ws = url.replaceFirst("^http", "ws") + "/v1/ws?token=" + session;
+        String ws = url.replaceFirst("^http", "ws") + "/v1/ws?token=" + session
+                + (ModConfig.get().appearOffline ? "&hide=1" : "");
         WebSocket w = HTTP.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
                 .buildAsync(URI.create(ws), new Listener(gen))
@@ -446,6 +500,8 @@ public final class FriendsService {
         error = "";
         forceRaid = true;
         status = Status.ONLINE;
+        // The event list right away, so the "new event" pop-up is ready when the panel opens.
+        IO.execute(chatutilities.core.events.Events::onConnect);
         return true;
     }
 
@@ -670,6 +726,18 @@ public final class FriendsService {
                 scanIn(mc, name, m);
             }
             case "scan" -> scanIn(mc, s(m, "name"), m);
+            case "ally.mark" -> chatutilities.core.chat.AllyMarks.onRemote(s(m, "by"), s(m, "h"));
+            case "events" -> mc.execute(() -> chatutilities.core.events.Events.onEvents(m));
+            case "event.new" -> {
+                String by = s(m, "by");
+                String title = s(m, "title");
+                mc.execute(() -> chatutilities.core.events.Events.onNew(by, title));
+            }
+            case "event.pending" -> {
+                String by = s(m, "by");
+                String title = s(m, "title");
+                mc.execute(() -> chatutilities.core.events.Events.onPending(by, title));
+            }
             case "grp.list" -> {
                 if (m.has("groups") && m.get("groups").isJsonArray()) {
                     com.google.gson.JsonArray a = m.getAsJsonArray("groups");
@@ -725,12 +793,53 @@ public final class FriendsService {
             if (seenIncoming.add("dev:" + d.id()) && seenInit) {
                 fresh = true;
                 lastIncomingName = "";
+                lastIncomingKind = IncomingKind.DEVICE;
             }
         }
         for (Person p : snap.incoming()) {
             if (seenIncoming.add(p.code()) && seenInit) {
                 fresh = true;
                 lastIncomingName = p.name();
+                lastIncomingKind = IncomingKind.REQUEST;
+            }
+        }
+        // Someone you had asked accepted: they are now in your list.
+        java.util.Set<String> friendsNow = new HashSet<>();
+        for (Friend f : snap.friends()) {
+            String k = f.name().toLowerCase(java.util.Locale.ROOT);
+            friendsNow.add(k);
+            if (seenInit && !lastFriends.contains(k) && lastOutgoing.contains(k)) {
+                fresh = true;
+                lastIncomingName = f.name();
+                lastIncomingKind = IncomingKind.ACCEPTED;
+            }
+        }
+        // Requests that arrived while you were away: one notice when you connect.
+        if (!seenInit && !snap.incoming().isEmpty()) {
+            fresh = true;
+            pendingAtLogin = snap.incoming().size();
+            lastIncomingName = snap.incoming().get(0).name();
+            lastIncomingKind = IncomingKind.PENDING;
+        }
+        lastFriends.clear();
+        lastFriends.addAll(friendsNow);
+        lastOutgoing.clear();
+        for (Person p : snap.outgoing()) {
+            lastOutgoing.add(p.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        Snapshot before = snapshot;
+        if (seenInit && before != null) {
+            java.util.Set<String> hadRaid = new HashSet<>();
+            for (Friend f : before.friends()) {
+                if (f.online() && f.raid() != null) {
+                    hadRaid.add(f.name().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+            for (Friend f : snap.friends()) {
+                if (f.online() && f.raid() != null && f.raid().joinable()
+                        && !hadRaid.contains(f.name().toLowerCase(java.util.Locale.ROOT))) {
+                    friendRaid(f);
+                }
             }
         }
         seenInit = true;
@@ -875,6 +984,14 @@ public final class FriendsService {
     }
 
     /** Saves your profile book on the server. False when not connected. */
+    /** Appear offline to friends, or online again; applied at once on this connection. */
+    public static void appearOffline(boolean on) {
+        JsonObject o = new JsonObject();
+        o.addProperty("t", "hide");
+        o.addProperty("on", on);
+        raw(o);
+    }
+
     public static boolean profileSet(JsonObject data) {
         WebSocket w = socket;
         if (w == null) {

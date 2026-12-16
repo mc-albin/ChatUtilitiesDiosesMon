@@ -42,6 +42,7 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
         return configKey != null && configKey.matchesKey(key, scan);
     }
     private static KeyBinding clanHomesKey;
+    private static KeyBinding tpAcceptKey;
 
     @Override
     public void onInitializeClient() {
@@ -58,6 +59,8 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
         homesKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chatutilitiesdiosesmon.homes",
                 InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
         clanHomesKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chatutilitiesdiosesmon.clanhomes",
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
+        tpAcceptKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chatutilitiesdiosesmon.tpaccept",
                 InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
         HudOverlay.setPanelKey(panelKey);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
@@ -111,8 +114,10 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            long t0 = chatutilities.core.Perf.start();
             ChatUtilitiesCore.tick();
             chatutilities.core.friends.ModPresence.tick(client.world != null);
+            chatutilities.core.Perf.end(chatutilities.core.Perf.Part.TICK, t0);
             boolean wheel = wheelPressed(client);
             while (panelKey.wasPressed()) {
                 // The quick menu's combination may use the panel's key: then only the menu opens. Holding the
@@ -137,6 +142,12 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
                     client.setScreen(MainPanelScreen.openSection("homes", 1));
                 }
             }
+            while (tpAcceptKey.wasPressed()) {
+                if (client.player != null) {
+                    chatutilities.ui.PlayerActions.acceptNewestTp((t, col) ->
+                            ChatUtilitiesCore.notice(ChatUtilitiesCore.QuickKind.INFO, t));
+                }
+            }
             while (configKey.wasPressed()) {
                 if (client.currentScreen == null) {
                     client.setScreen(new ConfigScreen(null));
@@ -144,7 +155,16 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
             }
         });
 
-        HudRenderCallback.EVENT.register((context, tickCounter) -> safe(() -> HudOverlay.render(context, tickCounter.getTickDelta(false))));
+        HudRenderCallback.EVENT.register((context, tickCounter) -> {
+            long t0 = chatutilities.core.Perf.start();
+            safe(() -> HudOverlay.render(context, tickCounter.getTickDelta(false)));
+            chatutilities.core.Perf.end(chatutilities.core.Perf.Part.HUD, t0);
+            chatutilities.core.Perf.frame();
+        });
+        // Legendary cards go last, after the other mods' HUD overlays (Jade's block tooltip sits at the top).
+        net.minecraft.util.Identifier late = net.minecraft.util.Identifier.of("chatutilitiesdiosesmon", "late");
+        HudRenderCallback.EVENT.addPhaseOrdering(net.fabricmc.fabric.api.event.Event.DEFAULT_PHASE, late);
+        HudRenderCallback.EVENT.register(late, (context, tickCounter) -> safe(() -> HudOverlay.renderLegends(context)));
         LOG.info("ChatUtilitiesDiosesMon cargado.");
     }
 

@@ -59,7 +59,7 @@ public final class MessageClassifier {
      * legendary and a capture, e.g. "POKÉMON LEGENDARIO ► X ha capturado a Suicune".
      */
     private static final Pattern LEGENDARY_CAUGHT = Pattern.compile(
-            "^[^»]*(?:legendari[oa][^»]*captur|captur[^»]*legendari[oa])[^»]*$", FLAGS);
+            "^[^»]*(?:legendari[oa][^»]*(?:captur|matad)|(?:captur|matad)[^»]*legendari[oa])[^»]*$", FLAGS);
 
     private static final Pattern LEADING_TAG = Pattern.compile("^\\[([^\\]]{1,32})\\]");
 

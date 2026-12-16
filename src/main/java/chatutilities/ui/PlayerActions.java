@@ -40,11 +40,32 @@ public final class PlayerActions {
             return;
         }
         if (!ServerCommands.usable(base)) {
-            status.accept("El servidor no ofrece /" + base + ".", Theme.DANGER);
+            status.accept("El servidor no ofrece " + (here ? "TPAHERE" : "TPA") + " aquí.", Theme.DANGER);
             return;
         }
         ServerCommands.send(base + " " + name);
         status.accept((here ? "TPAHERE" : "TPA") + " enviado a " + name + ".", Theme.SUCCESS);
+    }
+
+    /** The newest incoming TP request still waiting for an answer, or null. */
+    public static TeleportTracker.Request newestIncoming() {
+        java.util.List<TeleportTracker.Request> p = ChatUtilitiesCore.TELEPORTS.pending();
+        return p.isEmpty() ? null : p.get(p.size() - 1);
+    }
+
+    /** Accepts the newest incoming TP request (the quick button, the wheel and its key). */
+    public static void acceptNewestTp(BiConsumer<String, Integer> status) {
+        TeleportTracker.Request r = newestIncoming();
+        if (r == null) {
+            status.accept("No tienes solicitudes de TP.", Theme.MUTED);
+            return;
+        }
+        if (ServerCommands.send("tpaccept " + r.nick())) {
+            ChatUtilitiesCore.TELEPORTS.mark(r.id(), TeleportTracker.State.ACCEPTED);
+            status.accept("Aceptaste el TP de " + r.nick() + ".", Theme.SUCCESS);
+        } else {
+            status.accept("Sin conexión con el servidor.", Theme.DANGER);
+        }
     }
 
     /** Cancels your waiting TP request to this player ({@code /tpcancel}). */

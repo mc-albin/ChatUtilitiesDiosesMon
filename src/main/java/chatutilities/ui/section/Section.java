@@ -201,6 +201,36 @@ public abstract class Section {
         };
     }
 
+    /** Emoji grid of the message box. */
+    protected final chatutilities.ui.widget.EmojiPicker emojiPicker = new chatutilities.ui.widget.EmojiPicker();
+
+    public chatutilities.ui.widget.EmojiPicker emojiPicker() {
+        return emojiPicker;
+    }
+
+    /** The emoji button beside a message box (😀 drawn by the mod's colour font). */
+    public chatutilities.ui.widget.UiButton emojiButton(int bx, int by, int size, java.util.function.Supplier<chatutilities.ui.widget.UiField> field) {
+        return add(new chatutilities.ui.widget.UiButton(bx, by, size, size, "\uD83D\uDE00", chatutilities.ui.widget.UiButton.Style.NORMAL,
+                () -> emojiPicker.toggle(field.get(), bx, by, x, y, w, h)).tooltip("Emojis"));
+    }
+
+    /** Right-click menu on a message: copy or forward it. */
+    protected final chatutilities.ui.widget.MessageMenu messageMenu = new chatutilities.ui.widget.MessageMenu();
+
+    public chatutilities.ui.widget.MessageMenu messageMenu() {
+        return messageMenu;
+    }
+
+    public void messageStatus(String text, int color) {
+        status(text, color);
+    }
+
+    /** Right click on a message inside this section. */
+    public void openMessageMenu(chatutilities.core.chat.ChatEntry e, double mx, double my) {
+        nameMenu.close();
+        messageMenu.open(e, mx, my, x, y, w, h);
+    }
+
     /** Right click on a player name inside this section. */
     protected void openNameMenu(String name, double mx, double my) {
         nameMenu.open(name, mx, my, x, y, w, h);

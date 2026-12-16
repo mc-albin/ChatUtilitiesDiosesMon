@@ -148,8 +148,10 @@ public class ConfigScreen extends ScaledScreen {
             toggle(bx + third + 4, by, third, "Tiempos", c -> c.breedTimer, c -> c.breedTimer = !c.breedTimer);
             toggle(bx + 2 * (third + 4), by, bw - 2 * (third + 4), "Legendario", c -> c.legendNotice, c -> c.legendNotice = !c.legendNotice);
             by += 22;
-            toggle(bx, by, half, "\u00cdcono del mod en Tab", c -> c.modIconTab, c -> c.modIconTab = !c.modIconTab);
-            toggle(bx + half + 4, by, half, "\u00cdcono junto al nombre", c -> c.modIconHead, c -> c.modIconHead = !c.modIconHead);
+            toggle(bx, by, third, "\u00cdcono en Tab", c -> c.modIconTab, c -> c.modIconTab = !c.modIconTab);
+            toggle(bx + third + 4, by, third, "\u00cdcono en nombre", c -> c.modIconHead, c -> c.modIconHead = !c.modIconHead);
+            toggle(bx + 2 * (third + 4), by, bw - 2 * (third + 4), "Ocultar barra legend.", c -> c.hideLegendBar,
+                    c -> c.hideLegendBar = !c.hideLegendBar);
         }
         if (tab == Tab.CHAT) {
             buildChat(bx, by, bw, half, cfg);
@@ -290,6 +292,12 @@ public class ConfigScreen extends ScaledScreen {
             by += 22;
             slider(bx, by, bw, "Scoreboard", 40, 100, 1, Math.round(cfg.scoreboardScale * 100),
                     v -> (int) v + "%" + (v >= 100 ? " (normal)" : ""), v -> cfg.scoreboardScale = (float) (v / 100.0));
+            by += 22;
+            toggle(bx, by, half, "Equipo con el panel", c -> c.partyInPanel, c -> c.partyInPanel = !c.partyInPanel);
+            toggle(bx + half + 4, by, half, "Equipo en fila", c -> c.partyHorizontal, c -> c.partyHorizontal = !c.partyHorizontal);
+            by += 22;
+            slider(bx, by, half, "Opacidad equipo", 20, 100, 5, Math.round(cfg.partyAlpha * 100),
+                    v -> (int) v + "%", v -> cfg.partyAlpha = (float) (v / 100.0));
 
         }
         swatches.clear();
@@ -330,6 +338,13 @@ public class ConfigScreen extends ScaledScreen {
                     by += 22;
                 }
             }
+            // Christmas decorations: the switch leaves automatic mode (1 Dec to 6 Jan) for a fixed choice.
+            toggle(bx, by, half, "Adornos navideños", c -> chatutilities.ui.Xmas.on(),
+                    c -> c.xmasDecor = chatutilities.ui.Xmas.on() ? 2 : 1);
+            toggle(bx + half + 4, by, half, "Luces animadas", c -> c.xmasLights, c -> c.xmasLights = !c.xmasLights);
+            by += 22;
+            toggle(bx, by, half, "Gorro navideño", c -> c.xmasHat, c -> c.xmasHat = !c.xmasHat);
+            by += 22;
             btnY = by + 4;
             by = btnY + 12 + ((Theme.BTN_KEYS.length + 3) / 4) * 20;
             previewY = by + 2;
@@ -690,10 +705,13 @@ public class ConfigScreen extends ScaledScreen {
         })).tooltip("La rueda abre acciones del jugador que miras o accesos rápidos. Clic y pulsa la tecla nueva o un botón del ratón, como el central o los laterales; Esc cancela.");
         by += 22;
         labels.add(new Object[]{"Avisos nuevos", bx, by + 5, Theme.ACCENT});
-        int tw = (bw - lw - 8) / 3;
+        int tw = (bw - lw - 16) / 5;
         toggle(bx + lw, by, tw, "Nueva oferta", c -> c.noticeNewListing, c -> c.noticeNewListing = !c.noticeNewListing);
         toggle(bx + lw + tw + 4, by, tw, "Protecciones", c -> c.noticeProtection, c -> c.noticeProtection = !c.noticeProtection);
-        toggle(bx + lw + 2 * (tw + 4), by, bw - lw - 2 * (tw + 4), "Grupos", c -> c.noticeGroups, c -> c.noticeGroups = !c.noticeGroups);
+        toggle(bx + lw + 2 * (tw + 4), by, tw, "Grupos", c -> c.noticeGroups, c -> c.noticeGroups = !c.noticeGroups);
+        toggle(bx + lw + 3 * (tw + 4), by, tw, "Eventos", c -> c.noticeEvents, c -> c.noticeEvents = !c.noticeEvents);
+        toggle(bx + lw + 4 * (tw + 4), by, bw - lw - 4 * (tw + 4), "Raid amigos", c -> c.noticeFriendRaid,
+                c -> c.noticeFriendRaid = !c.noticeFriendRaid);
         by += 22;
         labels.add(new Object[]{"Pestaña Servidor", bx, by + 5, Theme.ACCENT});
         by += 16;

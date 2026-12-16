@@ -9,7 +9,12 @@
     "DiosesmonScoreboardMixin",
     "PlayerListHudMixin",
     "PlayerLabelMixin",
-    "TextDisplayMixin"
+    "TextDisplayMixin",
+    "PartyOverlayMixin",
+    "PartyOverlayCompanionMixin",
+    "ModelWidgetMixin",
+    "BossBarHudAccessor",
+    "BossBarHudMixin"
   ],
   "injectors": {
     "defaultRequire": 1

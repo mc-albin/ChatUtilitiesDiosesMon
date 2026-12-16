@@ -24,7 +24,14 @@ public class HudEditorScreen extends Screen {
     private static final int EGG = 7;
     private static final int LEGEND = 8;
     private static final int GROUP = 9;
-    private static final int COUNT = 10;
+    /** Cobblemon's party bar (drawn by Cobblemon under this screen; only its frame is ours). */
+    private static final int PARTY = 10;
+    private static final int SHOP = 11;
+    private static final int PROT = 12;
+    private static final int EVENT = 13;
+    private static final int LIVE = 14;
+    private static final int FRAID = 15;
+    private static final int COUNT = 16;
     /** Unread count shown on the pending-pill preview. */
     private static final int PREVIEW_COUNT = 2;
     private static final int HANDLE = 7;
@@ -64,8 +71,14 @@ public class HudEditorScreen extends Screen {
             case BREED -> HudOverlay.breedRect(width, height);
             case LEGEND -> HudOverlay.legendRect(width, height);
             case GROUP -> HudOverlay.groupRect(width, height);
+            case SHOP -> HudOverlay.shopRect(width, height);
+            case PROT -> HudOverlay.protRect(width, height);
+            case EVENT -> HudOverlay.eventRect(width, height);
+            case LIVE -> HudOverlay.liveRect(width, height);
+            case FRAID -> HudOverlay.friendRaidRect(width, height);
             case TIMER -> HudOverlay.timerRect(width, height, width(TIMER), height(TIMER));
             case EGG -> HudOverlay.eggRect(tr(), width, height);
+            case PARTY -> chatutilities.hud.PartyHud.rect(width, height);
             default -> heads() ? HudOverlay.headsRect(width, height) : HudOverlay.clanRect(width, height);
         };
     }
@@ -73,7 +86,9 @@ public class HudEditorScreen extends Screen {
     /** Size of each preview before its scale. */
     private static int baseW(int which) {
         return switch (which) {
-            case TP, MSG, FRIEND, BREED, LEGEND, GROUP -> HudOverlay.toastW();
+            case LEGEND -> HudOverlay.LEG_W;
+            case PARTY -> chatutilities.hud.PartyHud.baseW();
+            case TP, MSG, FRIEND, BREED, GROUP, SHOP, PROT, EVENT, LIVE, FRAID -> HudOverlay.toastW();
             case PEND -> HudOverlay.pendingW(tr(), PREVIEW_COUNT);
             case TIMER -> HudOverlay.timerSize(tr(), 2)[0];
             case EGG -> HudOverlay.eggW(tr());
@@ -83,7 +98,9 @@ public class HudEditorScreen extends Screen {
 
     private static int baseH(int which) {
         return switch (which) {
-            case TP, MSG, FRIEND, BREED, LEGEND, GROUP -> HudOverlay.TOAST_H;
+            case LEGEND -> HudOverlay.LEG_H;
+            case PARTY -> chatutilities.hud.PartyHud.baseH();
+            case TP, MSG, FRIEND, BREED, GROUP, SHOP, PROT, EVENT, LIVE, FRAID -> HudOverlay.TOAST_H;
             case PEND -> HudOverlay.PEND_H;
             case TIMER -> HudOverlay.timerSize(tr(), 2)[1];
             case EGG -> HudOverlay.EGG_H;
@@ -119,6 +136,12 @@ public class HudEditorScreen extends Screen {
             case EGG -> cfg.eggScale;
             case LEGEND -> cfg.legScale;
             case GROUP -> cfg.grpScale;
+            case SHOP -> cfg.shopScale;
+            case PROT -> cfg.protScale;
+            case EVENT -> cfg.evtScale;
+            case LIVE -> cfg.liveScale;
+            case FRAID -> cfg.fraidScale;
+            case PARTY -> cfg.partyScale;
             default -> cfg.clanScale;
         };
     }
@@ -135,12 +158,18 @@ public class HudEditorScreen extends Screen {
             case EGG -> cfg.eggScale = s;
             case LEGEND -> cfg.legScale = s;
             case GROUP -> cfg.grpScale = s;
+            case SHOP -> cfg.shopScale = s;
+            case PROT -> cfg.protScale = s;
+            case EVENT -> cfg.evtScale = s;
+            case LIVE -> cfg.liveScale = s;
+            case FRAID -> cfg.fraidScale = s;
+            case PARTY -> cfg.partyScale = s;
             default -> cfg.clanScale = s;
         }
     }
 
     private boolean visible(int which) {
-        return which != CLAN || ModConfig.get().clanViewer;
+        return which != LIVE && (which != CLAN || ModConfig.get().clanViewer);
     }
 
     @Override
@@ -202,11 +231,27 @@ public class HudEditorScreen extends Screen {
                 "CRIANZA INICIADA", "Aviso de crianza", "#item:grass", cfg.breedNotices ? 1f : 0.45f);
         HudOverlay.drawBreedTimer(c, textRenderer, width, height, true);
         int[] lg = rect(LEGEND);
-        HudOverlay.drawToast(c, textRenderer, lg[0], lg[1], cfg.legScale, chatutilities.core.chat.MessageType.LEGENDARY.color,
-                "¡LEGENDARIO!", "Suicune · Llanura", "#item:legend", cfg.legendNotice ? 1f : 0.45f);
+        chatutilities.core.legend.Legends.Entry sample = new chatutilities.core.legend.Legends.Entry();
+        sample.pokemon = "Celebi";
+        sample.biome = "Bosque";
+        sample.at = System.currentTimeMillis() - 17_000L;
+        HudOverlay.drawLegendCard(c, textRenderer, lg[0], lg[1], cfg.legScale, sample, System.currentTimeMillis(),
+                cfg.legendNotice ? 1f : 0.45f);
         int[] gp = rect(GROUP);
         HudOverlay.drawToast(c, textRenderer, gp[0], gp[1], cfg.grpScale, HudOverlay.GROUP_COLOR,
                 "GRUPO AMIGOS", "Jugador: mensaje del grupo", "#item:pasture", cfg.noticeGroups ? 1f : 0.45f);
+        int[] sh = rect(SHOP);
+        HudOverlay.drawToast(c, textRenderer, sh[0], sh[1], cfg.shopScale, Theme.ACCENT,
+                "NUEVA OFERTA", "Aviso de Comercio", "#item:emerald", cfg.noticeNewListing ? 1f : 0.45f);
+        int[] pr = rect(PROT);
+        HudOverlay.drawToast(c, textRenderer, pr[0], pr[1], cfg.protScale, Theme.ACCENT,
+                "PROTECCI\u00d3N", "Aviso de protecciones", "#item:shield", cfg.noticeProtection ? 1f : 0.45f);
+        int[] ev = rect(EVENT);
+        HudOverlay.drawToast(c, textRenderer, ev[0], ev[1], cfg.evtScale, Theme.GOLD,
+                "EVENTO EN 10 MINUTOS", "Aviso de eventos", "#item:firework_rocket", cfg.noticeEvents ? 1f : 0.45f);
+        int[] fq = rect(FRAID);
+        HudOverlay.drawToast(c, textRenderer, fq[0], fq[1], cfg.fraidScale, 0xFFFFD34D,
+                "\u2665 AMIGO EN RAID", "3\u2605 Zangoose \u00b7 Pulsa G", "", cfg.noticeFriendRaid ? 1f : 0.45f);
         int[] egg = rect(EGG);
         HudOverlay.drawEggBox(c, textRenderer, egg[0], egg[1], cfg.eggReadyNotice ? 1f : 0.45f);
         for (int i = 0; i < COUNT; i++) {
@@ -222,6 +267,10 @@ public class HudEditorScreen extends Screen {
             int hy = r[1] + height(i) - HANDLE + 2;
             boolean onHandle = onHandle(i, mouseX, mouseY);
             Theme.round(c, hx, hy, HANDLE, HANDLE, 2, onHandle || resizing == i ? Theme.ACCENT : Theme.withAlpha(Theme.ACCENT, 0x99));
+            if (i == PARTY) {
+                c.drawText(textRenderer, hover ? "Equipo \u00b7 clic derecho para girar" : "Equipo", r[0], r[1] - 11,
+                        hover || active ? Theme.ACCENT : Theme.DIM, true);
+            }
             if (resizing == i) {
                 String size = Math.round(scale(i) * 100) + "%";
                 c.drawText(textRenderer, size, r[0] + width(i) - textRenderer.getWidth(size), r[1] - 12, Theme.ACCENT, true);
@@ -249,6 +298,13 @@ public class HudEditorScreen extends Screen {
                 resizing = i;
                 return true;
             }
+        }
+        if (button == 1 && visible(PARTY) && inside(PARTY, mx, my)) {
+            // Party bar: column or row.
+            ModConfig cfg = ModConfig.get();
+            cfg.partyHorizontal = !cfg.partyHorizontal;
+            ModConfig.save();
+            return true;
         }
         for (int i = COUNT - 1; i >= 0; i--) {
             if (!visible(i) || !inside(i, mx, my)) {
@@ -394,6 +450,31 @@ public class HudEditorScreen extends Screen {
             case GROUP -> {
                 cfg.grpX = fx;
                 cfg.grpY = fy;
+            }
+            case SHOP -> {
+                cfg.shopX = fx;
+                cfg.shopY = fy;
+            }
+            case PROT -> {
+                cfg.protX = fx;
+                cfg.protY = fy;
+            }
+            case EVENT -> {
+                cfg.evtX = fx;
+                cfg.evtY = fy;
+            }
+            case LIVE -> {
+                cfg.liveX = fx;
+                cfg.liveY = fy;
+            }
+            case FRAID -> {
+                cfg.fraidX = fx;
+                cfg.fraidY = fy;
+            }
+            case PARTY -> {
+                int[] o = chatutilities.hud.PartyHud.origin(height);
+                cfg.partyDX = px - o[0];
+                cfg.partyDY = py - o[1];
             }
             default -> {
                 // Heads and full messages keep separate places.

@@ -55,6 +55,9 @@ final class GroupsPane {
     private int formCount;
     private String draft = "";
     private String nameDraft = "";
+    /** Owner editing the open group's name in the header. */
+    private boolean renaming;
+    private String renameDraft = "";
     private final Set<String> picked = new LinkedHashSet<>();
     private boolean focusPending;
     /** Message being answered in the open group, or null. */
@@ -169,7 +172,27 @@ final class GroupsPane {
         // Header buttons: invite (owner, room left), then leave or delete.
         int bx = rx + rw;
         bx -= 48;
-        if (g.mine()) {
+        if (renaming && !g.mine()) {
+            renaming = false;
+        }
+        if (renaming) {
+            // The header becomes the name field, with Guardar and Cancelar.
+            UiField nf = owner.add(new UiField(tr, rx, y, rw - 2 * 52, 14, "Nuevo nombre…"));
+            nf.setMaxLength(24);
+            nf.setText(renameDraft);
+            nf.setChangedListener(t -> renameDraft = t);
+            owner.add(new UiButton(rx + rw - 100, y, 48, 14, "Guardar", UiButton.Style.SUCCESS, () -> saveName(g)).solid());
+            owner.add(new UiButton(rx + rw - 48, y, 48, 14, "Cancelar", UiButton.Style.NORMAL, () -> {
+                renaming = false;
+                owner.screen.relayout();
+            }));
+        } else if (g.mine()) {
+            owner.add(new UiButton(bx - 18, y, 14, 14, "✎", UiButton.Style.NORMAL, () -> {
+                renaming = true;
+                renameDraft = g.name();
+                owner.screen.relayout();
+            })).tooltip("Cambiar el nombre del grupo");
+            bx -= 18;
             owner.add(new UiButton(bx, y, 48, 14, "Borrar", UiButton.Style.DANGER, () -> confirmDelete(g)))
                     .tooltip("Borrar el grupo para todos");
             if (g.members().size() < Groups.MAX_MEMBERS) {
@@ -189,7 +212,10 @@ final class GroupsPane {
         int bar = replyTo != null ? REPLY_H + 4 : 0;
         list.setBounds(rx, y + HEAD_H + 4, rw, h - HEAD_H - 4 - INPUT_H - 6 - bar);
         int share = (INPUT_H + 4) * 2;
-        input = owner.add(new UiField(tr, rx, y + h - INPUT_H, rw - 62 - share, INPUT_H, "Mensaje para «" + g.name() + "»…"));
+        int em = INPUT_H + 4;
+        input = owner.add(new UiField(tr, rx, y + h - INPUT_H, rw - 62 - share - em, INPUT_H, "Mensaje para «" + g.name() + "»…"));
+        owner.emojiPicker().close();
+        owner.emojiButton(rx + rw - 62 - share - em, y + h - INPUT_H, INPUT_H, () -> input);
         input.setMaxLength(256);
         input.setText(draft);
         input.setChangedListener(s -> draft = s);
@@ -361,7 +387,9 @@ final class GroupsPane {
                     return;
                 }
                 Groups.viewing(g.id());
-                renderMembers(c, g, rx, mouseX, mouseY);
+                if (!renaming) {
+                    renderMembers(c, g, rx, mouseX, mouseY);
+                }
                 if (replyTo != null) {
                     // Bar over the message box: who is being answered, and ✕ to stop.
                     int by = y + h - INPUT_H - 4 - REPLY_H;
@@ -382,7 +410,7 @@ final class GroupsPane {
     private void renderMembers(DrawContext c, Groups.Group g, int rx, int mouseX, int mouseY) {
         memberChips.clear();
         int mx = rx;
-        int room = x + w - 110 - rx;
+        int room = x + w - (g.mine() ? 128 : 110) - rx;
         int full = 0;
         for (Groups.Member m : g.members()) {
             full += 12 + tr.getWidth(m.name()) + 6 + 8 + 4;
@@ -605,6 +633,10 @@ final class GroupsPane {
             int i = (int) ((my - y - 14) / ROW);
             List<Groups.Group> all = Groups.list();
             if (i >= 0 && i < all.size()) {
+                if (all.get(i).id() == selected && mode == Mode.CHAT) {
+                    // Already open: clicking it again must not rebuild the box you type in.
+                    return true;
+                }
                 selected = all.get(i).id();
                 replyTo = null;
                 mode = Mode.CHAT;
@@ -702,8 +734,33 @@ final class GroupsPane {
                 owner.openNameMenu(e.sender(), mx, my);
                 return true;
             }
+            ChatEntry m = list.entryAt(mx, my);
+            if (m != null) {
+                owner.openMessageMenu(m, mx, my);
+                return true;
+            }
         }
         return false;
+    }
+
+    private void saveName(Groups.Group g) {
+        String n = renameDraft.strip();
+        if (n.isEmpty()) {
+            owner.status("Escribe un nombre para el grupo.", Theme.WARN);
+            return;
+        }
+        if (n.equals(g.name())) {
+            renaming = false;
+            owner.screen.relayout();
+            return;
+        }
+        if (!Groups.rename(g.id(), n)) {
+            owner.status("Sin conexión con Amigos.", Theme.DANGER);
+            return;
+        }
+        renaming = false;
+        owner.status("El grupo ahora se llama «" + n + "».", Theme.SUCCESS);
+        owner.screen.relayout();
     }
 
     private long kickAsked;

@@ -50,6 +50,13 @@ final class RaidsPane {
     /** Players already invited (lower case) and when; their older posts are hidden. */
     private final Map<String, Long> invited = new HashMap<>();
 
+    /** Height of the raid card on top. */
+    private static final int CARD_H = 52;
+    private int cardX;
+    private int cardY;
+    private int cardW;
+    /** Join requests drawn in the lobby: {top, name}, for clicks. */
+    private final List<Object[]> requestRows = new ArrayList<>();
     private int fx;
     private int fy;
     private int fw;
@@ -63,6 +70,18 @@ final class RaidsPane {
     private UiButton startBtn;
     private UiButton leaveBtn;
     private UiButton openBtn;
+
+    /** Two pages: your room (big card and lobby) and the raid posts of the chat. */
+    private enum Mode { ROOM, POSTS }
+
+    private static Mode mode = Mode.POSTS;
+    /** Whether you were in a room (or invited) at the last check: the page follows it. */
+    private static Boolean lastIn;
+    /** Lobby area of the room page, and the join requests' column. */
+    private int lx;
+    private int lw;
+    private int reqX;
+    private int reqW;
 
     RaidsPane(ChatSection owner) {
         this.owner = owner;
@@ -82,13 +101,32 @@ final class RaidsPane {
     void build(TextRenderer tr, int x, int top, int w, int bottom, int end) {
         SIDE = Math.max(124, Math.min(158, w * 2 / 5));
         this.tr = tr;
+        boolean in = inRoom();
+        if (lastIn == null || lastIn != in) {
+            mode = in ? Mode.ROOM : Mode.POSTS;
+            lastIn = in;
+        }
+        // Page switch on top: "Mi sala" and "Anuncios", each page uses the whole width.
+        int tabW = Math.min(96, (w - 90) / 2);
+        int count = posts().size();
+        owner.add(new UiButton(x, top, tabW, 16, "Mi sala", UiButton.Style.NAV, () -> page(Mode.ROOM))
+                .selected(mode == Mode.ROOM));
+        owner.add(new UiButton(x + tabW + 4, top, tabW, 16, count > 0 ? "Anuncios \u00b7 " + count : "Anuncios",
+                UiButton.Style.NAV, () -> page(Mode.POSTS)).selected(mode == Mode.POSTS));
+        int content = top + 21;
+        cardX = x;
+        cardY = content;
+        cardW = w;
+        int below = content + CARD_H + 6;
         fx = x;
-        fy = top;
-        fw = w - SIDE - 6;
-        fh = bottom - top;
+        fy = content;
+        fw = w;
+        fh = bottom - content;
         sx = x + w - SIDE;
-        sy = top;
-        sh = end - top;
+        lx = x;
+        lw = w;
+        sy = below;
+        sh = end - 26 - below;
         int fieldY = end - 20;
         UiField field = owner.add(new UiField(tr, sx, fieldY, SIDE - 52, 20, "Invitar jugador…"));
         field.setText(inviteDraft);
@@ -97,19 +135,42 @@ final class RaidsPane {
                 () -> invite(picker.value())).dim(() -> !RaidParty.canInvite())
                 .tooltip("Solo el líder de la sala puede invitar"));
         int half = (SIDE - 4) / 2;
-        startBtn = owner.add(new UiButton(sx, fieldY - 20, half, 16, "Iniciar", UiButton.Style.SUCCESS, this::start)
+        int right = x + w - 6;
+        boolean room = mode == Mode.ROOM;
+        startBtn = owner.add(new UiButton(right - 116, cardY + CARD_H - 22, 56, 16, "Iniciar", UiButton.Style.SUCCESS, this::start)
                 .tooltip("Empezar la raid"));
-        leaveBtn = owner.add(new UiButton(sx + half + 4, fieldY - 20, half, 16, "Salir", UiButton.Style.DANGER, this::leave)
+        leaveBtn = owner.add(new UiButton(right - 56, cardY + CARD_H - 22, 56, 16, "Salir", UiButton.Style.DANGER, this::leave)
                 .tooltip("Salir de la raid"));
-        int ow = tr.getWidth("Abrir sala") + 10;
-        openBtn = owner.add(new UiButton(sx + SIDE - ow - 4, sy + 3, ow, 13, "Abrir sala", UiButton.Style.NORMAL, () -> {
+        int ow = tr.getWidth("Abrir sala") + 12;
+        openBtn = owner.add(new UiButton(x + w - ow, top, ow, 16, "Abrir sala", UiButton.Style.NORMAL, () -> {
+            if (!inRoom()) {
+                owner.status("No estás en ninguna raid. Busca una en Anuncios o pide que te inviten.", Theme.WARN);
+                return;
+            }
             if (!RaidParty.openLobby()) {
                 owner.status("No se pudo abrir la sala de raids.", Theme.WARN);
             }
         }).tooltip("Abre el menú de raids del servidor,\nel mismo que su tecla"));
-        acceptBtn = owner.add(new UiButton(sx + SIDE - 62, sy + 36, 56, 14, "Aceptar", UiButton.Style.SUCCESS, this::accept)
+        acceptBtn = owner.add(new UiButton(right - 178, cardY + CARD_H - 22, 56, 16, "Aceptar", UiButton.Style.SUCCESS, this::accept)
                 .tooltip("Unirte a la raid"));
+        if (!room) {
+            startBtn.setY(-100);
+            leaveBtn.setY(-100);
+            acceptBtn.setY(-100);
+        }
         refresh();
+    }
+
+    private static boolean inRoom() {
+        return RaidParty.lobby(ChatUtilitiesCore.self()) != null || RaidParty.invite() != null;
+    }
+
+    private void page(Mode m) {
+        if (mode != m) {
+            mode = m;
+            scroll = 0;
+            owner.screen.relayout();
+        }
     }
 
     void tick() {
@@ -118,15 +179,27 @@ final class RaidsPane {
     }
 
     private void refresh() {
+        boolean in = inRoom();
+        if (lastIn != null && lastIn != in) {
+            // Joined, invited or left: show the page that matters now.
+            lastIn = in;
+            Mode want = in ? Mode.ROOM : Mode.POSTS;
+            if (mode != want) {
+                mode = want;
+                owner.screen.relayout();
+                return;
+            }
+        }
+        boolean room = mode == Mode.ROOM;
         String self = ChatUtilitiesCore.self();
         RaidParty.Lobby lobby = RaidParty.lobby(self);
         boolean raids = ServerCommands.usable("raids");
-        acceptBtn.visible = RaidParty.invite() != null;
+        acceptBtn.visible = room && RaidParty.invite() != null;
         openBtn.visible = RaidParty.canOpenLobby();
         acceptBtn.active = raids;
-        leaveBtn.visible = lobby != null;
+        leaveBtn.visible = room && lobby != null;
         leaveBtn.active = raids;
-        startBtn.visible = lobby != null && RaidParty.isLeader(self);
+        startBtn.visible = room && lobby != null && RaidParty.isLeader(self);
         startBtn.active = raids;
     }
 
@@ -245,8 +318,68 @@ final class RaidsPane {
     }
 
     void render(DrawContext c, int mouseX, int mouseY) {
-        renderFeed(c, mouseX, mouseY);
-        renderSide(c, mouseX, mouseY);
+        if (mode == Mode.ROOM) {
+            renderCard(c);
+            renderSide(c, mouseX, mouseY);
+        } else {
+            renderFeed(c, mouseX, mouseY);
+        }
+    }
+
+    /** The raid you are in (or invited to): the Pokémon big, its stars, state and players. */
+    private void renderCard(DrawContext c) {
+        String self = ChatUtilitiesCore.self();
+        RaidParty.Lobby lobby = RaidParty.lobby(self);
+        RaidParty.Invite inv = RaidParty.invite();
+        long now = System.currentTimeMillis();
+        int gold = 0xFFFFD34D;
+        Theme.box(c, cardX, cardY, cardW, CARD_H, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, 0xB0),
+                Theme.withAlpha(lobby != null || inv != null ? gold : Theme.BORDER_STRONG, 0x90));
+        String pokemon = lobby != null ? lobby.pokemon() : inv != null ? inv.pokemon() : "";
+        int stars = lobby != null ? lobby.stars() : inv != null ? inv.stars() : 0;
+        // Framed Pokémon, drawn big.
+        Theme.box(c, cardX + 5, cardY + 5, 42, 42, Theme.R_SMALL, Theme.withAlpha(0xFF000000, 0x55), Theme.withAlpha(gold, 0x50));
+        var m = c.getMatrices();
+        m.push();
+        m.translate(cardX + 8, cardY + 8, 0);
+        m.scale(2.25f, 2.25f, 1f);
+        c.drawItem(pokemon.isEmpty() ? chatutilities.hud.HudOverlay.legendIcon() : chatutilities.hud.HudOverlay.pokemonIcon(pokemon), 0, 0);
+        m.pop();
+        int tx = cardX + 54;
+        if (lobby == null && inv == null) {
+            m.push();
+            m.translate(tx, cardY + 8, 0);
+            m.scale(1.4f, 1.4f, 1f);
+            c.drawText(tr, "Sin raid", 0, 0, Theme.TEXT, true);
+            m.pop();
+            c.drawText(tr, tr.trimToWidth("Acepta una invitación o busca una raid en Anuncios.", cardX + cardW - 10 - tx),
+                    tx, cardY + 28, Theme.MUTED, false);
+            return;
+        }
+        String name = pokemon.isEmpty() ? "Raid" : pokemon;
+        m.push();
+        m.translate(tx, cardY + 6, 0);
+        m.scale(1.4f, 1.4f, 1f);
+        c.drawText(tr, tr.trimToWidth(name, (int) ((cardX + cardW - 8 - tx) / 1.4f)), 0, 0, 0xFFFFFFFF, true);
+        m.pop();
+        StringBuilder st = new StringBuilder();
+        for (int i = 0; i < 5; i++) {
+            st.append(i < stars ? '★' : '☆');
+        }
+        c.drawText(tr, st.toString(), tx, cardY + 21, gold, false);
+        String line;
+        if (lobby != null) {
+            String count = lobby.maxPlayers() > 0 ? lobby.members().size() + "/" + lobby.maxPlayers() + " jugadores" : "";
+            line = lobby.state() + (count.isEmpty() ? "" : " · " + count);
+        } else {
+            long left = Math.max(0, (RaidParty.INVITE_MS - (now - inv.time())) / 1000);
+            line = inv.from() + " te invita · " + left + "s";
+            PlayerSkinDrawer.draw(c, PlayerHeads.get(inv.from()), tx, cardY + 33, 10);
+            tx += 13;
+        }
+        int lineRight = (startBtn.visible || acceptBtn.visible ? Math.min(acceptBtn.visible ? acceptBtn.getX() : 9999,
+                startBtn.visible ? startBtn.getX() : leaveBtn.getX()) : leaveBtn.visible ? leaveBtn.getX() : cardX + cardW) - 6;
+        c.drawText(tr, tr.trimToWidth(line, Math.max(0, lineRight - tx)), tx, cardY + 34, Theme.MUTED, false);
     }
 
     /** Row positions of the last frame: {post index, top, height}, used for clicks. */
@@ -282,12 +415,28 @@ final class RaidsPane {
         return out;
     }
 
+    /** Opens Mi sala (the panel key pressed on a friend's raid notice). */
+    static void showRoom() {
+        mode = Mode.ROOM;
+    }
+
     /** Gold cards on top of the feed: a friend's raid with a Unirme button. Returns the height used. */
     private int renderFriendRaids(DrawContext c, int mouseX, int mouseY) {
         friendCards.clear();
+        int used = drawFriendCards(c, fx, fy, fw, fy + fh / 2, mouseX, mouseY);
+        int y = fy + used;
+        if (y > fy) {
+            c.fill(fx + 4, y + 1, fx + fw - 4, y + 2, Theme.BORDER);
+            y += 4;
+        }
+        return y - fy;
+    }
+
+    /** Friends' raid cards from (x, y) down to {@code bottom}; returns the height used. */
+    private int drawFriendCards(DrawContext c, int fx, int fy, int fw, int bottom, int mouseX, int mouseY) {
         int y = fy;
         for (var f : friendRaids()) {
-            if (y + FRIEND_CARD > fy + fh / 2) {
+            if (y + FRIEND_CARD > bottom) {
                 break;
             }
             boolean hover = mouseX >= fx && mouseX < fx + fw && mouseY >= y && mouseY < y + FRIEND_CARD;
@@ -304,12 +453,8 @@ final class RaidsPane {
                 String full = "Llena";
                 c.drawText(tr, full, btnLeft + (48 - tr.getWidth(full)) / 2, y + 6, Theme.FAINT, false);
             }
-            friendCards.add(new Object[]{y, f});
+            friendCards.add(new Object[]{y, f, fx, fw});
             y += FRIEND_CARD;
-        }
-        if (y > fy) {
-            c.fill(fx + 4, y + 1, fx + fw - 4, y + 2, Theme.BORDER);
-            y += 4;
         }
         return y - fy;
     }
@@ -386,105 +531,132 @@ final class RaidsPane {
         Theme.relief(c, tr, bx, by, bw, BTN_H, text, accent, hover);
     }
 
-    // ---- side column: your raid ----
+    // ---- room page: the lobby ----
 
+    private static final int SLOT_H = 26;
+
+    /** Players of your room as cards with big heads (two columns when there is room), then join requests. */
     private void renderSide(DrawContext c, int mouseX, int mouseY) {
-        int boxH = sh - 46;
-        c.fill(sx - 3, sy, sx - 2, sy + sh, Theme.BORDER);
-        c.drawText(tr, "Tu raid", sx + 7, sy + 6, Theme.ACCENT, false);
+        requestRows.clear();
         String self = ChatUtilitiesCore.self();
         RaidParty.Lobby lobby = RaidParty.lobby(self);
         long now = System.currentTimeMillis();
-        int cy = sy + 18;
-        RaidParty.Invite inv = RaidParty.invite();
-        if (inv != null) {
-            Theme.box(c, sx + 4, cy, SIDE - 8, 36, Theme.R_SMALL, Theme.withAlpha(Theme.GOLD, 0x1C),
-                    Theme.withAlpha(Theme.GOLD, 0x70));
-            PlayerSkinDrawer.draw(c, PlayerHeads.get(inv.from()), sx + 8, cy + 4, 12);
-            long left = Math.max(0, (RaidParty.INVITE_MS - (now - inv.time())) / 1000);
-            String secs = left + "s";
-            int secsX = sx + SIDE - 10 - tr.getWidth(secs);
-            c.drawText(tr, secs, secsX, cy + 6, Theme.FAINT, false);
-            c.drawText(tr, tr.trimToWidth(inv.from() + " te invita", secsX - 6 - (sx + 24)), sx + 24, cy + 6, Theme.TEXT, false);
-            String what = inv.stars() + "★" + (inv.pokemon().isEmpty() ? "" : " " + inv.pokemon());
-            c.drawText(tr, tr.trimToWidth(what, SIDE - 76), sx + 8, cy + 22, Theme.GOLD, false);
-            cy += 40;
-        }
+        List<String> requests = RaidParty.requests();
+        // Requests get a column on the right when there are any and the panel is wide.
+        boolean split = !requests.isEmpty() && lw >= 300;
+        reqW = split ? Math.min(150, lw / 3) : lw;
+        int gridW = split ? lw - reqW - 8 : lw;
+        reqX = split ? lx + gridW + 8 : lx;
+        int bottom = sy + sh;
+        String title = lobby == null ? "Lobby" : "Lobby \u00b7 " + lobby.members().size()
+                + (lobby.maxPlayers() > 0 ? "/" + lobby.maxPlayers() : "");
+        c.drawText(tr, title, lx + 2, sy, Theme.ACCENT, false);
+        int cy = sy + 12;
+        friendCards.clear();
         if (lobby == null) {
-            if (inv == null) {
-                c.drawText(tr, "No estás en una raid.", sx + 7, cy + 2, Theme.MUTED, false);
-                cy += 14;
+            c.drawText(tr, "No estás en una raid.", lx + 2, cy + 2, Theme.MUTED, false);
+            cy += 14;
+            // Friends' raids you can join, right here.
+            if (!friendRaids().isEmpty() && cy + 12 + FRIEND_CARD <= bottom) {
+                c.drawText(tr, "\u2665 Raids de amigos", lx + 2, cy + 2, Theme.SUCCESS, false);
+                cy += 13;
+                cy += drawFriendCards(c, lx, cy, lw, bottom, mouseX, mouseY);
             }
         } else {
-            String head = (lobby.stars() > 0 ? lobby.stars() + "★ " : "") + (lobby.pokemon().isEmpty() ? "Raid" : lobby.pokemon());
-            c.drawText(tr, tr.trimToWidth(head, SIDE - 14), sx + 7, cy, Theme.GOLD, false);
-            cy += 11;
-            String count = lobby.maxPlayers() > 0 ? lobby.members().size() + "/" + lobby.maxPlayers() : "";
-            String state = lobby.state() + (count.isEmpty() ? "" : " · " + count);
-            c.drawText(tr, tr.trimToWidth(state, SIDE - 14), sx + 7, cy, Theme.MUTED, false);
-            cy += 13;
-            for (RaidParty.Member m : lobby.members()) {
-                if (cy + 11 > sy + boxH - 2) {
+            int cols = gridW >= 260 ? 2 : 1;
+            int cw = (gridW - (cols - 1) * 6) / cols;
+            int places = Math.max(lobby.members().size(), lobby.maxPlayers());
+            for (int i = 0; i < places; i++) {
+                int col = i % cols;
+                int top = cy + (i / cols) * (SLOT_H + 4);
+                if (top + SLOT_H > bottom) {
                     break;
                 }
-                PlayerSkinDrawer.draw(c, PlayerHeads.get(m.name()), sx + 8, cy, 8);
+                int bx = lx + col * (cw + 6);
+                if (i >= lobby.members().size()) {
+                    Theme.box(c, bx, top, cw, SLOT_H, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0x60),
+                            Theme.withAlpha(Theme.BORDER, 0x80));
+                    c.drawText(tr, "Libre", bx + 30, top + 9, Theme.FAINT, false);
+                    continue;
+                }
+                RaidParty.Member m = lobby.members().get(i);
                 boolean me = m.name().equalsIgnoreCase(self);
-                String mark = m.leader() ? "Líder" : m.ready() ? "✔" : "";
-                // The name leaves room for the mark on the right.
-                c.drawText(tr, tr.trimToWidth(m.name(), SIDE - 32 - tr.getWidth(mark)), sx + 20, cy, me ? Theme.ACCENT : Theme.TEXT, false);
-                if (!mark.isEmpty()) {
-                    c.drawText(tr, mark, sx + SIDE - 7 - tr.getWidth(mark), cy, m.leader() ? Theme.GOLD : Theme.SUCCESS, false);
-                }
-                cy += 11;
+                int edge = m.leader() ? 0xFFFFD34D : m.ready() ? Theme.SUCCESS : Theme.BORDER_STRONG;
+                Theme.box(c, bx, top, cw, SLOT_H, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xB0), Theme.withAlpha(edge, 0x90));
+                PlayerSkinDrawer.draw(c, PlayerHeads.get(m.name()), bx + 4, top + 3, 20);
+                String mark = m.leader() ? "\u265b L\u00edder" : m.ready() ? "\u2714 Listo" : "Esperando";
+                c.drawText(tr, tr.trimToWidth(m.name(), cw - 34), bx + 30, top + 4, me ? Theme.ACCENT : Theme.TEXT, false);
+                c.drawText(tr, mark, bx + 30, top + 14, m.leader() ? 0xFFFFD34D : m.ready() ? Theme.SUCCESS : Theme.FAINT, false);
             }
+            int rows = (Math.min(places, 99) + cols - 1) / cols;
+            cy += rows * (SLOT_H + 4);
         }
-        List<String> requests = RaidParty.requests();
-        if (!requests.isEmpty() && cy + 22 < sy + boxH) {
-            cy += 3;
-            c.drawText(tr, "Quieren unirse", sx + 7, cy, Theme.INFO, false);
-            cy += 11;
+        int ry = split ? sy : cy + 4;
+        if (!requests.isEmpty() && ry + 22 < bottom) {
+            if (split) {
+                c.fill(reqX - 4, sy, reqX - 3, bottom, Theme.BORDER);
+            }
+            c.drawText(tr, "Quieren unirse \u00b7 " + requests.size(), reqX + 2, ry, Theme.INFO, false);
+            ry += 12;
             for (String r : requests) {
-                if (cy + 13 > sy + boxH - 2) {
+                if (ry + 14 > bottom) {
                     break;
                 }
-                PlayerSkinDrawer.draw(c, PlayerHeads.get(r), sx + 8, cy + 2, 8);
+                PlayerSkinDrawer.draw(c, PlayerHeads.get(r), reqX + 2, ry + 1, 10);
                 // Friends who asked through the friends server: green with a heart.
                 boolean friend = RaidParty.isFriendRequest(r);
-                c.drawText(tr, tr.trimToWidth(friend ? "♥ " + r : r, SIDE - 64), sx + 20, cy + 2,
+                c.drawText(tr, tr.trimToWidth(friend ? "\u2665 " + r : r, reqW - 62), reqX + 16, ry + 2,
                         friend ? Theme.SUCCESS : Theme.TEXT, false);
-                drawMini(c, sx + SIDE - 6 - 40, cy, 40, "Invitar", Theme.btn("raid"), mouseX, mouseY, true);
-                cy += 13;
+                drawMini(c, reqX + reqW - 44, ry, 42, "Invitar", Theme.btn("raid"), mouseX, mouseY, true);
+                requestRows.add(new Object[]{ry, r});
+                ry += 15;
             }
         }
         String reply = RaidParty.lastReply(now);
-        if (!reply.isEmpty() && cy + 4 < sy + boxH - 11) {
-            c.drawText(tr, tr.trimToWidth(reply, SIDE - 12), sx + 6, sy + boxH - 11, Theme.FAINT, false);
+        if (!reply.isEmpty()) {
+            c.drawText(tr, tr.trimToWidth(reply, lw - 4), lx + 2, bottom - 9, Theme.FAINT, false);
         }
     }
 
     // ---- input ----
 
     boolean mouseClicked(double mx, double my, int button) {
+        if (friendCardClicked(mx, my, button)) {
+            return true;
+        }
+        if (mode == Mode.ROOM) {
+            return requestClicked(mx, my, button);
+        }
+        if (my < feedTop) {
+            return false;
+        }
+        return feedClicked(mx, my, button);
+    }
+
+    private boolean friendCardClicked(double mx, double my, int button) {
         for (Object[] card : friendCards) {
             int top = (int) card[0];
             var f = (chatutilities.core.friends.FriendsService.Friend) card[1];
-            if (mx < fx || mx >= fx + fw || my < top || my >= top + FRIEND_CARD - 2) {
+            int cx = (int) card[2];
+            int cw = (int) card[3];
+            if (mx < cx || mx >= cx + cw || my < top || my >= top + FRIEND_CARD - 2) {
                 continue;
             }
             if (button == 1) {
                 owner.openNameMenu(f.name(), mx, my);
                 return true;
             }
-            int btnLeft = fx + fw - 6 - 48;
+            int btnLeft = cx + cw - 6 - 48;
             if (button == 0 && mx >= btnLeft && f.raid().joinable()
                     && chatutilities.core.friends.FriendsService.join(f.code())) {
                 owner.status("Pidiendo unirte a la raid de " + f.name() + "\u2026", Theme.SUCCESS);
             }
             return true;
         }
-        if (my < feedTop) {
-            return false;
-        }
+        return false;
+    }
+
+    private boolean feedClicked(double mx, double my, int button) {
         List<Post> list = posts();
         if (mx >= fx && mx < fx + fw && my >= fy && my < fy + fh) {
             for (int[] r : rowRects) {
@@ -518,45 +690,19 @@ final class RaidsPane {
             }
             return false;
         }
-        return requestClicked(mx, my, button);
+        return false;
     }
 
-    /** Re-walks the side layout to find a click on a join request's "Invitar". */
+    /** A click on a join request drawn in the lobby: "Invitar", or its name with the right button. */
     private boolean requestClicked(double mx, double my, int button) {
-        boolean onInvite = mx >= sx + SIDE - 46 && mx < sx + SIDE - 6;
-        boolean onName = button == 1 && mx >= sx && mx < sx + SIDE - 46;
+        boolean onInvite = mx >= reqX + reqW - 44 && mx < reqX + reqW - 2;
+        boolean onName = button == 1 && mx >= reqX && mx < reqX + reqW - 44;
         if (!onInvite && !onName) {
             return false;
         }
-        String self = ChatUtilitiesCore.self();
-        RaidParty.Lobby lobby = RaidParty.lobby(self);
-        int boxH = sh - 46;
-        int cy = sy + 18;
-        if (RaidParty.invite() != null) {
-            cy += 40;
-        }
-        if (lobby == null) {
-            if (RaidParty.invite() == null) {
-                cy += 14;
-            }
-        } else {
-            cy += 24;
-            for (RaidParty.Member ignored : lobby.members()) {
-                if (cy + 11 > sy + boxH - 2) {
-                    break;
-                }
-                cy += 11;
-            }
-        }
-        List<String> requests = RaidParty.requests();
-        if (requests.isEmpty() || cy + 22 >= sy + boxH) {
-            return false;
-        }
-        cy += 14;
-        for (String r : requests) {
-            if (cy + 13 > sy + boxH - 2) {
-                break;
-            }
+        for (Object[] row : requestRows) {
+            int cy = (Integer) row[0];
+            String r = (String) row[1];
             if (my >= cy && my < cy + BTN_H) {
                 if (onName) {
                     owner.openNameMenu(r, mx, my);
@@ -565,13 +711,12 @@ final class RaidsPane {
                 }
                 return true;
             }
-            cy += 13;
         }
         return false;
     }
 
     boolean mouseScrolled(double mx, double my, double amount) {
-        if (mx >= fx && mx < fx + fw && my >= fy && my < fy + fh) {
+        if (mode == Mode.POSTS && mx >= fx && mx < fx + fw && my >= fy && my < fy + fh) {
             scroll = Math.max(0, scroll - (int) Math.signum(amount));
             return true;
         }

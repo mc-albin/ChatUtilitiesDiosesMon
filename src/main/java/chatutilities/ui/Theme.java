@@ -20,6 +20,8 @@ public final class Theme {
         CARMESI("Carmesí", 0xFF6B7F, 0x1E070B),
         SAKURA("Sakura", 0xFF9ED2, 0x1F0A16),
         NOCHE("Noche", 0xD8DEE9, 0x111418),
+        /** Christmas: cherry red on a night blue. */
+        NAVIDAD("Navidad", 0xFF5A6E, 0x0B1626),
         /** The user's own accent and background (ModConfig.customAccent / customBase). */
         CUSTOM("Personalizado", 0x5CC8FF, 0x06121F);
 
@@ -214,12 +216,14 @@ public final class Theme {
     }
 
     public static void box(DrawContext c, int x, int y, int w, int h, int r, int fill, int border) {
-        if ((fill >>> 24) != 0) {
-            round(c, x, y, w, h, r, fill);
-        }
-        if ((border >>> 24) != 0) {
-            outline(c, x, y, w, h, r, border);
-        }
+        batch(c, () -> {
+            if ((fill >>> 24) != 0) {
+                round(c, x, y, w, h, r, fill);
+            }
+            if ((border >>> 24) != 0) {
+                outline(c, x, y, w, h, r, border);
+            }
+        });
     }
 
     private static int inset(int r, int row) {
@@ -273,9 +277,38 @@ public final class Theme {
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
+    private static int batchDepth;
+
+    /**
+     * Runs a drawing made only of rectangles as one batch: Minecraft sends every {@code fill}
+     * to the GPU on its own, and a rounded box is 20 to 40 of them. Nested batches join the outer one.
+     */
+    @SuppressWarnings("deprecation")
+    public static void batch(DrawContext c, Runnable draw) {
+        if (batchDepth > 0) {
+            draw.run();
+            return;
+        }
+        batchDepth++;
+        try {
+            c.draw(draw);
+        } finally {
+            batchDepth--;
+        }
+    }
+
     /** Filled rounded rectangle. */
     public static void round(DrawContext c, int x, int y, int w, int h, int r, int color) {
         r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+        if (r == 0) {
+            c.fill(x, y, x + w, y + h, color);
+            return;
+        }
+        int rr = r;
+        batch(c, () -> roundNow(c, x, y, w, h, rr, color));
+    }
+
+    private static void roundNow(DrawContext c, int x, int y, int w, int h, int r, int color) {
         for (int i = 0; i < r; i++) {
             int in = inset(r, i);
             c.fill(x + in, y + i, x + w - in, y + i + 1, color);
@@ -291,6 +324,11 @@ public final class Theme {
             c.drawBorder(x, y, w, h, color);
             return;
         }
+        int rr = r;
+        batch(c, () -> outlineNow(c, x, y, w, h, rr, color));
+    }
+
+    private static void outlineNow(DrawContext c, int x, int y, int w, int h, int r, int color) {
         int top = inset(r, 0);
         c.fill(x + top, y, x + w - top, y + 1, color);
         c.fill(x + top, y + h - 1, x + w - top, y + h, color);

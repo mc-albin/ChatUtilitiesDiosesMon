@@ -19,7 +19,11 @@ public enum QuickCommand {
     HATCH("hatch", "hatch", "Eclosionar"),
     GTS("gts", "gts", "Abrir GTS"),
     PV("pv", "pv", "Mochila"),
-    ENDERCHEST("enderchest", "enderchest", "Cofre ender");
+    ENDERCHEST("enderchest", "enderchest", "Cofre ender"),
+    DEXREWARDS("dexrewards", "dexrewards", "Recompensas Pokédex"),
+    CRIANZA("crianza", "crianza", "Crianza"),
+    /** Accepts the newest incoming TP request; shown only while one is waiting. */
+    TPACCEPT("tpaccept", "tpaccept", "Aceptar TP");
 
     public final String id;
     public final String command;
@@ -50,6 +54,9 @@ public enum QuickCommand {
 
     /** Turned on and not missing on the server. */
     public boolean shown() {
+        if (this == TPACCEPT && chatutilities.core.ChatUtilitiesCore.TELEPORTS.pending().isEmpty()) {
+            return false;
+        }
         return enabled() && ServerCommands.support(literal()) != ServerCommands.Support.NO;
     }
 }
