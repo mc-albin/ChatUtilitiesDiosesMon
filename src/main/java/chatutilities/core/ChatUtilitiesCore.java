@@ -97,6 +97,41 @@ public final class ChatUtilitiesCore {
         chatutilities.core.info.ServerLookups.onCommand(command, now);
         chatutilities.core.info.Protections.onCommand(command, now);
         chatutilities.ui.section.HomesSection.onCommand(command, now);
+        java.util.regex.Matcher pm = PRIVATE_CMD.matcher(command.strip());
+        if (pm.find()) {
+            privateTo = pm.group(1);
+            privateAt = now;
+        }
+    }
+
+    /** "/msg name text" and the other private commands: who the last private went to. */
+    private static final java.util.regex.Pattern PRIVATE_CMD = java.util.regex.Pattern.compile(
+            "^(?:msg|tell|w|m|whisper|pm)\\s+([A-Za-z0-9_]{2,16})\\s+\\S", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /**
+     * Server replies when a private could not be delivered. The network one has no name, so it is
+     * tied to the private sent just before (verified in the logs).
+     */
+    private static final java.util.regex.Pattern OFFLINE_NETWORK = java.util.regex.Pattern.compile(
+            "^El jugador no est[a\u00e1] conectado en ning[u\u00fa]n servidor", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern OFFLINE_NAMED = java.util.regex.Pattern.compile(
+            "^(?:Jugador\\s+)?([A-Za-z0-9_]{2,16})\\s+no (?:est[a\u00e1] conectado|encontrado)\\.?$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final long PRIVATE_REPLY_MS = 6_000L;
+    private static volatile String privateTo = "";
+    private static volatile long privateAt;
+
+    /** A reply of the server saying the last private did not arrive: a short notice on screen. */
+    private static void checkPrivateOffline(String clean, long now) {
+        if (privateTo.isEmpty() || now - privateAt > PRIVATE_REPLY_MS || clean.contains("\u00bb")) {
+            return;
+        }
+        java.util.regex.Matcher m;
+        boolean hit = OFFLINE_NETWORK.matcher(clean).find()
+                || (m = OFFLINE_NAMED.matcher(clean)).find() && m.group(1).equalsIgnoreCase(privateTo);
+        if (hit) {
+            notice(QuickKind.INFO, privateTo + " no est\u00e1 conectado");
+            privateTo = "";
+        }
     }
 
     public static String self() {
@@ -115,6 +150,7 @@ public final class ChatUtilitiesCore {
         }
         long now = System.currentTimeMillis();
         checkQuickReply(clean, now);
+        checkPrivateOffline(clean, now);
         PAYS.onLine(clean, now);
         chatutilities.core.info.ServerLookups.onLine(clean, now);
         chatutilities.core.info.Protections.onLine(clean, now);
