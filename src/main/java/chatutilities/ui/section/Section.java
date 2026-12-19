@@ -211,7 +211,26 @@ public abstract class Section {
     /** The emoji button beside a message box (😀 drawn by the mod's colour font). */
     public chatutilities.ui.widget.UiButton emojiButton(int bx, int by, int size, java.util.function.Supplier<chatutilities.ui.widget.UiField> field) {
         return add(new chatutilities.ui.widget.UiButton(bx, by, size, size, "\uD83D\uDE00", chatutilities.ui.widget.UiButton.Style.NORMAL,
-                () -> emojiPicker.toggle(field.get(), bx, by, x, y, w, h)).tooltip("Emojis"));
+                () -> {
+                    gifPicker.close();
+                    emojiPicker.toggle(field.get(), bx, by, x, y, w, h);
+                }).tooltip("Emojis"));
+    }
+
+    /** Saved GIFs of the message box (Recientes and Favoritos). */
+    protected final chatutilities.ui.widget.GifPicker gifPicker = new chatutilities.ui.widget.GifPicker();
+
+    public chatutilities.ui.widget.GifPicker gifPicker() {
+        return gifPicker;
+    }
+
+    /** The GIF button beside a message box: opens the saved GIFs; {@code send} sends the one picked. */
+    public chatutilities.ui.widget.UiButton gifButton(int bx, int by, int size, java.util.function.Consumer<String> send) {
+        return add(new chatutilities.ui.widget.UiButton(bx, by, size, size, "GIF", chatutilities.ui.widget.UiButton.Style.NORMAL,
+                () -> {
+                    emojiPicker.close();
+                    gifPicker.toggle(send, bx, by, x, y, w, h);
+                }).tooltip("GIFs guardados"));
     }
 
     /** Right-click menu on a message: copy or forward it. */

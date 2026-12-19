@@ -21,6 +21,7 @@ loom {
 repositories {
     // Cobblemon, only to compile against it: every DiosesMon player has it installed.
     maven { url "https://maven.impactdev.net/repository/development/" }
+    mavenCentral()
 }
 
 dependencies {
@@ -30,6 +31,14 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
     modCompileOnly("com.cobblemon:fabric:1.7.3+1.21.1") { transitive = false }
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib:2.0.0"
+    testImplementation platform("org.junit:junit-bom:5.11.3")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testImplementation "org.junit.jupiter:junit-jupiter-params"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+    useJUnitPlatform()
 }
 
 processResources {

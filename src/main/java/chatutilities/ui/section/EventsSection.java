@@ -378,7 +378,13 @@ public class EventsSection extends Section {
             int dh = Math.max(1, Math.round(p.h() * s));
             c.drawTexture(p.id(), bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh, 0, 0, p.w(), p.h(), p.w(), p.h());
         } else {
-            c.drawItem(new ItemStack(Items.FIREWORK_ROCKET), bx + bw / 2 - 8, by + bh / 2 - 8);
+            String why = EventImages.error(e.img());
+            int iy = why == null ? by + bh / 2 - 8 : by + bh / 2 - 14;
+            c.drawItem(new ItemStack(Items.FIREWORK_ROCKET), bx + bw / 2 - 8, iy);
+            if (why != null) {
+                String t = tr.trimToWidth(why, bw - 8);
+                c.drawText(tr, t, bx + (bw - tr.getWidth(t)) / 2, iy + 20, Theme.FAINT, false);
+            }
         }
     }
 

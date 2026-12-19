@@ -498,15 +498,27 @@ public class MainPanelScreen extends ScaledScreen {
             clearAndInit();
         }).tooltip(horizontal ? "Diseño horizontal\nClic: pasar al diseño lateral"
                 : "Diseño lateral\nClic: pasar al diseño horizontal"));
+        bx -= 20;
+        addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "\u2726", UiButton.Style.NORMAL, () -> {
+            tour = new NewsTour(this);
+            tour.begin();
+        }).tooltip("Novedades\nClic: ver otra vez lo nuevo de esta versi\u00f3n"));
 
-        // Update available: gold button in the header, left of the search box.
+        // Update available: an arrow outside the panel, just above the first tab (General), so it
+        // does not sit in the middle of the header. With no room above the panel it stays in the header.
         updateButton = null;
         var us = chatutilities.core.update.Updater.state();
         if (us == chatutilities.core.update.Updater.State.AVAILABLE || us == chatutilities.core.update.Updater.State.DOWNLOADING
                 || us == chatutilities.core.update.Updater.State.READY || us == chatutilities.core.update.Updater.State.ERROR) {
-            int uw = 18;
-            int ux = bx - 6 - 140 - 22 - uw;
-            updateButton = addDrawableChild(new UiButton(ux, bodyY + 3, uw, 16, "", UiButton.Style.ACCENT, () -> {
+            int uw = 20;
+            int ux = px + 4;
+            int uy = py - 18;
+            if (uy < 2 || horizontal) {
+                // Horizontal layout: the quick dock sits above the panel, so the arrow stays in the header.
+                ux = bx - 6 - 140 - 22 - uw;
+                uy = bodyY + 3;
+            }
+            updateButton = addDrawableChild(new UiButton(ux, uy, uw, 16, "", UiButton.Style.ACCENT, () -> {
                 var st = chatutilities.core.update.Updater.state();
                 if (st == chatutilities.core.update.Updater.State.READY) {
                     updateCard = !updateCard;
@@ -1465,6 +1477,7 @@ public class MainPanelScreen extends ScaledScreen {
         current.nameMenu().render(c, textRenderer, mouseX, mouseY);
         current.messageMenu().render(c, textRenderer, mouseX, mouseY);
         current.emojiPicker().render(c, textRenderer, mouseX, mouseY);
+        current.gifPicker().render(c, textRenderer, mouseX, mouseY);
         renderHatch(c, mouseX, mouseY);
         renderDrag(c);
         drawUpdateCard(c, mouseX, mouseY);
@@ -1900,6 +1913,9 @@ public class MainPanelScreen extends ScaledScreen {
         if (current.emojiPicker().mouseClicked(mx, my, button)) {
             return true;
         }
+        if (current.gifPicker().mouseClicked(mx, my, button)) {
+            return true;
+        }
         if (button == 0 && inside(creatorRect(), mx, my)) {
             creatorPress = true;
             creatorDrag = false;
@@ -1972,6 +1988,9 @@ public class MainPanelScreen extends ScaledScreen {
         if (current.emojiPicker().mouseScrolled(mx, my, vertical)) {
             return true;
         }
+        if (current.gifPicker().mouseScrolled(mx, my, vertical)) {
+            return true;
+        }
         if (current.messageMenu().mouseScrolled(mx, my, vertical)) {
             return true;
         }
@@ -1999,6 +2018,10 @@ public class MainPanelScreen extends ScaledScreen {
         }
         if (key == GLFW.GLFW_KEY_ESCAPE && current.emojiPicker().isOpen()) {
             current.emojiPicker().close();
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && current.gifPicker().isOpen()) {
+            current.gifPicker().close();
             return true;
         }
         if (current.messageMenu().keyPressed(key, current::messageStatus)) {

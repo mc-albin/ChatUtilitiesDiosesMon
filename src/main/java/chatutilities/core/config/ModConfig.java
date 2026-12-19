@@ -159,6 +159,8 @@ public final class ModConfig {
     public float pendScale = 1f;
     public float breedScale = 1f;
     public float legScale = 1f;
+    /** Width of the legendary card set in Mover avisos (130-300); 0 grows it to fit the text. */
+    public int legWidth = 0;
     public float eggScale = 1f;
     public float timerScale = 1f;
     /** "Only heads" clan viewer: its own position, apart from the full messages. */
@@ -228,6 +230,18 @@ public final class ModConfig {
     public java.util.Map<String, String> icons = new java.util.HashMap<>();
     /** Colour of each kind of action button (TP, MSG, Pagar...), chosen in Tema; missing = default. */
     public java.util.Map<String, Integer> btnColors = new java.util.HashMap<>();
+    /** GIFs from Giphy, Tenor, Imgur and Discord sent by mod users: shown in the chat. */
+    public boolean gifShow = true;
+    /** GIFs load only when clicked (nothing is downloaded until then). */
+    public boolean gifTap = false;
+    /** GIFs you sent, newest first (canonical links), for the GIF picker. */
+    public java.util.List<String> gifRecent = new java.util.ArrayList<>();
+    /** GIFs saved with right click, newest first. */
+    public java.util.List<String> gifFav = new java.util.ArrayList<>();
+    /** How often each emoji was picked (key: code point in hex), for the Frecuentes tab of the picker. */
+    public java.util.Map<String, Integer> emojiUse = new java.util.HashMap<>();
+    /** Emojis marked as favourite (right click in the picker), in hex; they lead the Frecuentes tab. */
+    public java.util.List<String> emojiFav = new java.util.ArrayList<>();
 
     public static class HomeCategory {
         public String name = "";
@@ -469,6 +483,7 @@ public final class ModConfig {
         pendScale = clampScale(pendScale);
         breedScale = clampScale(breedScale);
         legScale = clampScale(legScale);
+        legWidth = legWidth <= 0 ? 0 : Math.max(130, Math.min(300, legWidth));
         eggScale = clampScale(eggScale);
         timerScale = clampScale(timerScale);
         legY = clamp01(legY);
@@ -493,6 +508,14 @@ public final class ModConfig {
         partyScale = clampScale(partyScale);
         partyAlpha = Float.isNaN(partyAlpha) ? 1f : Math.max(0.2f, Math.min(1f, partyAlpha));
         volumeLegend = Math.max(0, Math.min(100, volumeLegend));
+        gifRecent = chatutilities.core.gif.GifSaved.clean(gifRecent, chatutilities.core.gif.GifSaved.MAX_RECENT);
+        gifFav = chatutilities.core.gif.GifSaved.clean(gifFav, chatutilities.core.gif.GifSaved.MAX_FAV);
+        if (emojiUse == null) {
+            emojiUse = new java.util.HashMap<>();
+        }
+        if (emojiFav == null) {
+            emojiFav = new java.util.ArrayList<>();
+        }
         if (btnColors == null) {
             btnColors = new java.util.HashMap<>();
         }

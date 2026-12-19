@@ -639,6 +639,10 @@ public class ConfigScreen extends ScaledScreen {
             java.util.Map.entry("Nueva oferta", "Avisa con sonido cuando alguien publica una oferta en Comercio."),
             java.util.Map.entry("Protecciones", "Avisa con sonido cuando te agregan, te ascienden o te quitan de una protección."),
             java.util.Map.entry("Grupos", "Avisa con sonido de los mensajes e invitaciones de tus grupos."),
+            java.util.Map.entry("Avisarme de sus raids", "Muestra un aviso cuando un amigo está en una raid con sitio libre."),
+            java.util.Map.entry("Mostrar GIFs", "Muestra los GIFs que te mandan otros jugadores con el mod. Solo se descargan de Giphy, Tenor, Imgur y Discord."),
+            java.util.Map.entry("Cargar al tocar", "Los GIFs no se descargan hasta que haces clic en ellos."),
+            java.util.Map.entry("Mostrar mi raid", "Tus amigos ven la raid que diriges y pueden pedir unirse."),
             java.util.Map.entry("Tesoros", "En la pestaña Servidor: cofres y tesoros abiertos por los jugadores."),
             java.util.Map.entry("Tienda", "En la pestaña Servidor: compras en la tienda de DCoins."),
             java.util.Map.entry("Legendarios", "En la pestaña Servidor: avisos de legendarios."),
@@ -705,13 +709,24 @@ public class ConfigScreen extends ScaledScreen {
         })).tooltip("La rueda abre acciones del jugador que miras o accesos rápidos. Clic y pulsa la tecla nueva o un botón del ratón, como el central o los laterales; Esc cancela.");
         by += 22;
         labels.add(new Object[]{"Avisos nuevos", bx, by + 5, Theme.ACCENT});
-        int tw = (bw - lw - 16) / 5;
+        int tw = (bw - lw - 12) / 4;
         toggle(bx + lw, by, tw, "Nueva oferta", c -> c.noticeNewListing, c -> c.noticeNewListing = !c.noticeNewListing);
         toggle(bx + lw + tw + 4, by, tw, "Protecciones", c -> c.noticeProtection, c -> c.noticeProtection = !c.noticeProtection);
         toggle(bx + lw + 2 * (tw + 4), by, tw, "Grupos", c -> c.noticeGroups, c -> c.noticeGroups = !c.noticeGroups);
-        toggle(bx + lw + 3 * (tw + 4), by, tw, "Eventos", c -> c.noticeEvents, c -> c.noticeEvents = !c.noticeEvents);
-        toggle(bx + lw + 4 * (tw + 4), by, bw - lw - 4 * (tw + 4), "Raid amigos", c -> c.noticeFriendRaid,
+        toggle(bx + lw + 3 * (tw + 4), by, bw - lw - 3 * (tw + 4), "Eventos", c -> c.noticeEvents, c -> c.noticeEvents = !c.noticeEvents);
+        by += 22;
+        labels.add(new Object[]{"Raids de amigos", bx, by + 5, Theme.ACCENT});
+        int rw = (bw - lw - 4) / 2;
+        toggle(bx + lw, by, rw, "Avisarme de sus raids", c -> c.noticeFriendRaid,
                 c -> c.noticeFriendRaid = !c.noticeFriendRaid);
+        toggle(bx + lw + rw + 4, by, bw - lw - rw - 4, "Mostrar mi raid", c -> c.shareRaid, c -> {
+            c.shareRaid = !c.shareRaid;
+            chatutilities.core.friends.FriendsService.refreshRaid();
+        });
+        by += 22;
+        labels.add(new Object[]{"GIFs", bx, by + 5, Theme.ACCENT});
+        toggle(bx + lw, by, rw, "Mostrar GIFs", c -> c.gifShow, c -> c.gifShow = !c.gifShow);
+        toggle(bx + lw + rw + 4, by, bw - lw - rw - 4, "Cargar al tocar", c -> c.gifTap, c -> c.gifTap = !c.gifTap);
         by += 22;
         labels.add(new Object[]{"Pestaña Servidor", bx, by + 5, Theme.ACCENT});
         by += 16;

@@ -43,6 +43,8 @@ public class HudEditorScreen extends Screen {
     private final Screen parent;
     private int dragging = -1;
     private int resizing = -1;
+    /** The legendary card's right edge is held: it changes the card's width. */
+    private boolean widening;
     private double offX;
     private double offY;
     /** Guide lines hit by the last snap, drawn while dragging; -1 when none. */
@@ -86,7 +88,7 @@ public class HudEditorScreen extends Screen {
     /** Size of each preview before its scale. */
     private static int baseW(int which) {
         return switch (which) {
-            case LEGEND -> HudOverlay.LEG_W;
+            case LEGEND -> HudOverlay.legBase();
             case PARTY -> chatutilities.hud.PartyHud.baseW();
             case TP, MSG, FRIEND, BREED, GROUP, SHOP, PROT, EVENT, LIVE, FRAID -> HudOverlay.toastW();
             case PEND -> HudOverlay.pendingW(tr(), PREVIEW_COUNT);
@@ -271,6 +273,17 @@ public class HudEditorScreen extends Screen {
                 c.drawText(textRenderer, hover ? "Equipo \u00b7 clic derecho para girar" : "Equipo", r[0], r[1] - 11,
                         hover || active ? Theme.ACCENT : Theme.DIM, true);
             }
+            if (i == LEGEND) {
+                // Bar on the right edge: drag it to make the card longer or shorter.
+                int[] e = edgeHandle();
+                boolean onEdge = onEdge(mouseX, mouseY);
+                Theme.round(c, e[0], e[1], e[2], e[3], 1, onEdge || widening ? Theme.ACCENT : Theme.withAlpha(Theme.ACCENT, 0x99));
+                if (hover || widening) {
+                    String hint = widening ? "Ancho " + HudOverlay.legBase()
+                            : ModConfig.get().legWidth > 0 ? "Borde: ancho \u00b7 clic derecho: autom\u00e1tico" : "Arrastra el borde para alargar";
+                    c.drawText(textRenderer, hint, r[0], r[1] - 11, Theme.ACCENT, true);
+                }
+            }
             if (resizing == i) {
                 String size = Math.round(scale(i) * 100) + "%";
                 c.drawText(textRenderer, size, r[0] + width(i) - textRenderer.getWidth(size), r[1] - 12, Theme.ACCENT, true);
@@ -281,6 +294,21 @@ public class HudEditorScreen extends Screen {
     private boolean inside(int which, double mx, double my) {
         int[] r = rect(which);
         return mx >= r[0] && mx < r[0] + width(which) && my >= r[1] && my < r[1] + height(which);
+    }
+
+    /** The legendary card's width bar: {x, y, w, h}. */
+    private int[] edgeHandle() {
+        int[] r = rect(LEGEND);
+        int h = Math.max(8, height(LEGEND) / 2);
+        return new int[]{r[0] + width(LEGEND) - 1, r[1] + (height(LEGEND) - h) / 2 - 2, 3, h};
+    }
+
+    private boolean onEdge(double mx, double my) {
+        if (!visible(LEGEND)) {
+            return false;
+        }
+        int[] e = edgeHandle();
+        return mx >= e[0] - 3 && mx < e[0] + e[2] + 3 && my >= e[1] && my < e[1] + e[3];
     }
 
     private boolean onHandle(int which, double mx, double my) {
@@ -298,6 +326,16 @@ public class HudEditorScreen extends Screen {
                 resizing = i;
                 return true;
             }
+        }
+        if (button == 0 && onEdge(mx, my)) {
+            widening = true;
+            return true;
+        }
+        if (button == 1 && visible(LEGEND) && inside(LEGEND, mx, my) && ModConfig.get().legWidth > 0) {
+            // Back to the width that grows with the text.
+            ModConfig.get().legWidth = 0;
+            ModConfig.save();
+            return true;
         }
         if (button == 1 && visible(PARTY) && inside(PARTY, mx, my)) {
             // Party bar: column or row.
@@ -387,6 +425,12 @@ public class HudEditorScreen extends Screen {
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         ModConfig cfg = ModConfig.get();
+        if (widening) {
+            int[] r = rect(LEGEND);
+            int w = (int) Math.round((mx - r[0]) / Math.max(0.1f, cfg.legScale));
+            cfg.legWidth = Math.max(130, Math.min(300, Math.round(w / 5f) * 5));
+            return true;
+        }
         if (resizing >= 0) {
             // The corner scales the whole notice, in 5% steps.
             int[] r = rect(resizing);
@@ -492,7 +536,8 @@ public class HudEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
-        if (dragging >= 0 || resizing >= 0) {
+        if (dragging >= 0 || resizing >= 0 || widening) {
+            widening = false;
             dragging = -1;
             resizing = -1;
             guideX = -1;

@@ -37,11 +37,16 @@ public class BubbleListView {
     /** {@code day}: label of the day this bubble opens, or "" when it is not the first of its day. */
     private record Bubble(ChatEntry entry, boolean mine, String peer, List<OrderedText> lines, int width, String time,
                           int height, chatutilities.core.chat.Replies.Quote quote, String quoteText,
-                          chatutilities.core.pokemon.PokeCard card, net.minecraft.item.ItemStack item, String day) {
+                          chatutilities.core.pokemon.PokeCard card, net.minecraft.item.ItemStack item, String day,
+                          String gif, int gifW, int gifH) {
         boolean shared() {
-            return card != null || item != null;
+            return card != null || item != null || gif != null;
         }
     }
+
+    /** Place of a GIF that is not shown yet (loading, waiting for a click, failed). */
+    private static final int GIF_PH_W = 120;
+    private static final int GIF_PH_H = 34;
 
     private static final int QUOTE_H = 22;
     private static final int CARD_W = 150;
@@ -147,6 +152,7 @@ public class BubbleListView {
         int maxText = Math.max(40, Math.min((int) (w * 0.68f), w - timeRoom - 6) - PAD * 2);
         key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
         key = key * 1_000_003L + chatutilities.core.pokemon.PokeShares.version();
+        key = key * 1_000_003L + chatutilities.core.gif.Gifs.version();
         // "Hoy" becomes "Ayer" at midnight.
         key = key * 1_000_003L + LocalDate.now().toEpochDay();
         if (key != cacheKey || w != cacheWidth) {
@@ -158,9 +164,11 @@ public class BubbleListView {
                 boolean mine = e.type() == MessageType.PRIVATE_OUT;
                 chatutilities.core.pokemon.PokeCard card = chatutilities.core.pokemon.PokeShares.of(e);
                 net.minecraft.item.ItemStack item = card == null ? chatutilities.core.pokemon.PokeShares.itemOf(e) : null;
-                boolean shared = card != null || item != null;
+                String gif = card == null && item == null ? chatutilities.core.pokemon.PokeShares.gifOf(e) : null;
+                int[] gs = gif == null ? null : gifSize(gif);
+                boolean shared = card != null || item != null || gif != null;
                 List<OrderedText> lines = shared ? List.of() : tr.wrapLines(Text.literal(e.body()), maxText);
-                int lw = shared ? Math.min(CARD_W, maxText) : 0;
+                int lw = gs != null ? Math.min(gs[0], maxText) : shared ? Math.min(CARD_W, maxText) : 0;
                 for (OrderedText l : lines) {
                     lw = Math.max(lw, tr.getWidth(l));
                 }
@@ -169,7 +177,7 @@ public class BubbleListView {
                 String day = date.equals(lastDay) ? "" : dayLabel(date, today);
                 lastDay = date;
                 String time = TIME.format(at);
-                int bh = shared ? CARD_H + PAD * 2 : lines.size() * LINE + PAD * 2 - 1;
+                int bh = gs != null ? gs[1] + PAD * 2 : shared ? CARD_H + PAD * 2 : lines.size() * LINE + PAD * 2 - 1;
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
                 String qt = "";
                 if (q != null) {
@@ -177,7 +185,8 @@ public class BubbleListView {
                     lw = Math.max(lw, Math.max(tr.getWidth(qt), tr.getWidth(q.sender())) + 8);
                     bh += QUOTE_H + 2;
                 }
-                out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt, card, item, day));
+                out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt, card, item, day, gif,
+                        gs == null ? 0 : gs[0], gs == null ? 0 : gs[1]));
                 sum += bh + GAP + (day.isEmpty() ? 0 : DAY_H);
             }
             bubbles = out;
@@ -298,7 +307,12 @@ public class BubbleListView {
             c.drawText(tr, b.quoteText(), bx + PAD + 5, ty + 12, Theme.MUTED, false);
             ty += QUOTE_H + 2;
         }
-        if (b.card() != null) {
+        if (b.gif() != null) {
+            int gw = b.width() - PAD * 2;
+            drawGif(c, tr, b.gif(), bx + PAD, ty, gw, b.gifH(), b.mine());
+            cardRects.add(new int[]{bx + PAD, ty, gw, b.gifH()});
+            cardEntries.add(b.entry());
+        } else if (b.card() != null) {
             drawCard(c, tr, b, bx + PAD, ty, b.width() - PAD * 2);
         } else if (b.item() != null) {
             int cw = b.width() - PAD * 2;
@@ -348,6 +362,51 @@ public class BubbleListView {
         c.drawText(tr, "Ver ficha", tx, cy + 21, hover ? Theme.ACCENT : Theme.DIM, false);
         cardRects.add(new int[]{cx, cy, cw, CARD_H});
         cardEntries.add(b.entry());
+    }
+
+    /** Size a GIF takes in a bubble: its own once loaded, a small plate before. */
+    public static int[] gifSize(String url) {
+        var cfg = chatutilities.core.config.ModConfig.get();
+        if (cfg.gifShow && (!cfg.gifTap || chatutilities.core.gif.Gifs.tapped(url))) {
+            var g = chatutilities.core.gif.Gifs.get(url);
+            if (g != null && g.state() == chatutilities.core.gif.Gifs.State.READY) {
+                return new int[]{Math.max(40, g.width()), g.height()};
+            }
+        }
+        return new int[]{GIF_PH_W, GIF_PH_H};
+    }
+
+    /** A GIF in the chat, or the plate that stands for it (hidden, click to load, loading, failed). */
+    public static void drawGif(DrawContext c, TextRenderer tr, String url, int gx, int gy, int gw, int gh, boolean mine) {
+        var cfg = chatutilities.core.config.ModConfig.get();
+        String label;
+        if (!cfg.gifShow) {
+            label = "GIF oculto";
+        } else if (cfg.gifTap && !chatutilities.core.gif.Gifs.tapped(url)) {
+            label = "\u25b6 GIF \u00b7 clic para ver";
+        } else {
+            var g = chatutilities.core.gif.Gifs.get(url);
+            if (g == null) {
+                label = "GIF no permitido";
+            } else if (g.state() == chatutilities.core.gif.Gifs.State.READY) {
+                var frame = g.frame(System.currentTimeMillis());
+                if (frame != null) {
+                    com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                    com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+                    int dx = gx + Math.max(0, (gw - g.width()) / 2);
+                    c.drawTexture(frame, dx, gy, g.width(), g.height(), 0, 0, g.width(), g.height(), g.width(), g.height());
+                    return;
+                }
+                label = "Cargando GIF\u2026";
+            } else if (g.state() == chatutilities.core.gif.Gifs.State.FAILED) {
+                label = g.error().isEmpty() ? "GIF no disponible" : g.error();
+            } else {
+                label = "Cargando GIF\u2026";
+            }
+        }
+        Theme.round(c, gx, gy, gw, gh, 3, Theme.withAlpha(0x000000, 0x55));
+        String t = tr.trimToWidth(label, gw - 8);
+        c.drawText(tr, t, gx + (gw - tr.getWidth(t)) / 2, gy + (gh - 8) / 2, mine ? Theme.BRIGHT : Theme.MUTED, false);
     }
 
     /** Click on a shared Pokémon: its message, or null. */

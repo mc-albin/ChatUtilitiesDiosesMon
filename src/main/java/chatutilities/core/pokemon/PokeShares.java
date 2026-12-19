@@ -65,6 +65,37 @@ public final class PokeShares {
         return o == null ? null : o.deepCopy();
     }
 
+    /** Link of the GIF a message carries (already checked, canonical), or null. */
+    public static synchronized String gifOf(ChatEntry e) {
+        load();
+        JsonObject o = CARDS.get(key(e));
+        return o == null ? null : gifUrl(o);
+    }
+
+    /** The GIF link of a card {@code {k:"gif", u:…}} when it is one the mod may download, else null. */
+    public static String gifUrl(JsonObject card) {
+        if (card == null || !card.has("k") || !"gif".equals(card.get("k").getAsString()) || !card.has("u")
+                || !card.get("u").isJsonPrimitive()) {
+            return null;
+        }
+        String u = card.get("u").getAsString();
+        return chatutilities.core.gif.GifLinks.isCanonical(u) ? u : null;
+    }
+
+    /** A GIF card for a pasted link, or null when the link is not allowed. */
+    public static JsonObject gifCard(String link) {
+        String u = chatutilities.core.gif.GifLinks.canonical(link);
+        if (u == null) {
+            return null;
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("k", "gif");
+        o.addProperty("u", u);
+        return o;
+    }
+
+    public static final String GIF_LINE = "GIF";
+
     /** True when the message carries a shared Pokémon or item. */
     public static synchronized boolean has(ChatEntry e) {
         load();
@@ -198,7 +229,16 @@ public final class PokeShares {
         JsonObject card;
         String text;
         JsonObject in = json.getAsJsonObject();
-        if (in.has("k") && "item".equals(in.get("k").getAsString())) {
+        if (in.has("k") && "gif".equals(in.get("k").getAsString())) {
+            // Only a link on the list survives; the card is rebuilt so nothing else rides along.
+            String u = gifUrl(in);
+            // GIFs only in private (groups come through their own messages); never in the clan.
+            if (u == null || !"pm".equals(channel) || chatutilities.core.chat.Blocks.ignored(from)) {
+                return;
+            }
+            card = gifCard(u);
+            text = GIF_LINE;
+        } else if (in.has("k") && "item".equals(in.get("k").getAsString())) {
             net.minecraft.item.ItemStack s = decode(in.get("st"));
             if (s == null || s.isEmpty()) {
                 return;
@@ -246,6 +286,9 @@ public final class PokeShares {
             return null;
         }
         JsonObject in = json.getAsJsonObject();
+        if (in.has("k") && "gif".equals(in.get("k").getAsString())) {
+            return gifUrl(in) == null ? null : GIF_LINE;
+        }
         if (in.has("k") && "item".equals(in.get("k").getAsString())) {
             net.minecraft.item.ItemStack s = decode(in.get("st"));
             return s == null || s.isEmpty() ? null : itemLine(s);

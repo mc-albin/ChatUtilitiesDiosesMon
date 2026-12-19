@@ -447,7 +447,11 @@ final class RaidsPane {
             c.drawText(tr, title, fx + 24, y + 2, Theme.SUCCESS, false);
             int btnLeft = fx + fw - 6 - 48;
             c.drawText(tr, tr.trimToWidth(f.raid().label(), Math.max(0, btnLeft - fx - 30)), fx + 24, y + 11, Theme.GOLD, false);
-            if (f.raid().joinable()) {
+            if (f.raid().joinable() && chatutilities.core.friends.FriendsService.joinAsked(f.code())) {
+                // Asked already: the friend's invitation arrives as a raid invite.
+                String asked = "Pedido";
+                c.drawText(tr, asked, btnLeft + (48 - tr.getWidth(asked)) / 2, y + 6, Theme.FAINT, false);
+            } else if (f.raid().joinable()) {
                 drawMini(c, btnLeft, y + (FRIEND_CARD - 2 - BTN_H) / 2, 48, "Unirme", Theme.btn("join"), mouseX, mouseY, true);
             } else {
                 String full = "Llena";
@@ -648,7 +652,8 @@ final class RaidsPane {
             }
             int btnLeft = cx + cw - 6 - 48;
             if (button == 0 && mx >= btnLeft && f.raid().joinable()
-                    && chatutilities.core.friends.FriendsService.join(f.code())) {
+                    && !chatutilities.core.friends.FriendsService.joinAsked(f.code())
+                    && chatutilities.core.friends.FriendsService.join(f.code(), f.name())) {
                 owner.status("Pidiendo unirte a la raid de " + f.name() + "\u2026", Theme.SUCCESS);
             }
             return true;

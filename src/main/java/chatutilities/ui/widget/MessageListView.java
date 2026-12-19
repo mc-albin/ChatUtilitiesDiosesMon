@@ -46,6 +46,8 @@ public class MessageListView {
     private final List<Integer> cardRows = new ArrayList<>();
     /** Cards drawn in the last frame: x, y, w, h, and their message. */
     private final List<int[]> cardRects = new ArrayList<>();
+    /** Rows above this mark hold a GIF (GIF_ROW + 1 is its first row). */
+    private static final int GIF_ROW = 100;
     private final List<ChatEntry> cardEntries = new ArrayList<>();
     private static final int CARD_W = 180;
     /** "↩" button of the hovered message: x, y, w, h, and its entry. */
@@ -156,6 +158,7 @@ public class MessageListView {
         int textWidth = w - 12;
         key = key * 1_000_003L + chatutilities.core.chat.Replies.version();
         key = key * 1_000_003L + chatutilities.core.pokemon.PokeShares.version();
+        key = key * 1_000_003L + chatutilities.core.gif.Gifs.version();
         if (marked != null) {
             key = key * 1_000_003L + chatutilities.core.friends.ModPresence.version();
         }
@@ -183,6 +186,30 @@ public class MessageListView {
                     cardRows.add(0);
                 }
                 boolean first = true;
+                String gif = chatutilities.core.pokemon.PokeShares.gifOf(e);
+                if (gif != null) {
+                    // The name line, then empty lines under it where the GIF is drawn (rows 101, 102...).
+                    OrderedText head = tr.wrapLines(formatter.apply(e), textWidth).get(0);
+                    lines.add(head);
+                    colors.add(Theme.typeColor(e.type()));
+                    lineEntries.add(e);
+                    nameSpans.add(!e.fromMe() ? nameSpan(tr, head, e.sender()) : null);
+                    markSpans.add(marked != null && marked.test(e) ? nameSpan(tr, head, e.sender()) : null);
+                    quoteLines.add(false);
+                    cardRows.add(0);
+                    int gh = BubbleListView.gifSize(gif)[1];
+                    int rows = Math.max(2, (gh + 3 + LINE - 1) / LINE);
+                    for (int r = 1; r <= rows; r++) {
+                        lines.add(OrderedText.EMPTY);
+                        colors.add(Theme.typeColor(e.type()));
+                        lineEntries.add(e);
+                        nameSpans.add(null);
+                        markSpans.add(null);
+                        quoteLines.add(false);
+                        cardRows.add(GIF_ROW + r);
+                    }
+                    continue;
+                }
                 boolean hasCard = chatutilities.core.pokemon.PokeShares.has(e);
                 if (hasCard) {
                     OrderedText head = tr.wrapLines(formatter.apply(e), textWidth).get(0);
@@ -247,6 +274,24 @@ public class MessageListView {
                 c.fill(x + 5, ly, x + w - 6, ly + LINE, Theme.withAlpha(Theme.ACCENT, 0x12));
             }
             int row = cardRows.get(i);
+            if (row > GIF_ROW) {
+                if (row == GIF_ROW + 1 || i == start) {
+                    ChatEntry ge = lineEntries.get(i);
+                    String gif = chatutilities.core.pokemon.PokeShares.gifOf(ge);
+                    if (gif != null) {
+                        int[] gs = BubbleListView.gifSize(gif);
+                        int top = ly - (row - GIF_ROW - 1) * LINE + 1;
+                        int gx = x + 10;
+                        int gw = Math.min(gs[0], x + w - 12 - gx);
+                        BubbleListView.drawGif(c, tr, gif, gx, top, gw, gs[1], false);
+                        cardRects.add(new int[]{gx, top, gw, gs[1]});
+                        cardEntries.add(ge);
+                    }
+                }
+                c.fill(x + 3, ly + 1, x + 4, ly + LINE - 1, Theme.withAlpha(colors.get(i), 0xCC));
+                ly += LINE;
+                continue;
+            }
             if (row > 0) {
                 if (row == 1 || i == start) {
                     int head = i - (row - 1) + 1;

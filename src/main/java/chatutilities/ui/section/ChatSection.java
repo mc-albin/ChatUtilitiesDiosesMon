@@ -451,8 +451,19 @@ public class ChatSection extends Section {
         // Emojis only where everyone talking has the mod in mind: Clan, Alianza and Privados.
         boolean emoji = view == View.CLAN || view == View.ALLY || view == View.PRIVATE;
         int em = emoji ? INPUT_H + 4 : 0;
-        input = add(new UiField(tr, ix, y + h - INPUT_H, iw - 62 - pk - em, INPUT_H, hint));
+        // GIFs only in Privados, with a conversation open.
+        boolean gifs = view == View.PRIVATE && !target.isEmpty() && ModConfig.get().gifShow;
+        int gw = gifs ? INPUT_H + 8 : 0;
+        input = add(new UiField(tr, ix, y + h - INPUT_H, iw - 62 - pk - em - gw, INPUT_H, hint));
         emojiPicker.close();
+        gifPicker.close();
+        if (gifs) {
+            gifButton(ix + iw - 62 - pk - em - gw + 4, y + h - INPUT_H, INPUT_H, url -> {
+                if (sendGif(url)) {
+                    bubbles.toBottom();
+                }
+            });
+        }
         if (emoji) {
             emojiButton(ix + iw - 62 - pk - em, y + h - INPUT_H, INPUT_H, () -> input);
         }
@@ -662,6 +673,19 @@ public class ChatSection extends Section {
             return;
         }
         boolean answer = replying();
+        if (view == View.PRIVATE && !target.isEmpty() && chatutilities.core.gif.GifLinks.canonical(text) != null) {
+            if (sendGif(text)) {
+                input.setText("");
+                bubbles.toBottom();
+            }
+            return;
+        }
+        if (chatutilities.core.gif.GifLinks.mentionsGifSite(text)) {
+            // GIF links never go to the server chat: players without the mod must not get them.
+            status(view == View.PRIVATE ? java.util.Objects.requireNonNullElse(chatutilities.core.gif.GifLinks.refusal(text), "Ese enlace no se puede mandar.")
+                    : "Los GIFs solo se mandan por privado o en grupos, a jugadores con el mod.", Theme.WARN);
+            return;
+        }
         switch (view) {
             case GENERAL, RAIDS, TRADE -> {
                 if (text.startsWith("/")) {
@@ -705,6 +729,26 @@ public class ChatSection extends Section {
             replyView = null;
             screen.relayout();
         }
+    }
+
+    /** A GIF link in Privados: travels through the friends server, only to a player with the mod. */
+    private boolean sendGif(String link) {
+        Boolean mod = chatutilities.core.friends.ModPresence.of(target);
+        if (Boolean.FALSE.equals(mod)) {
+            status(target + " no tiene el mod: no puede ver GIFs.", Theme.WARN);
+            return false;
+        }
+        com.google.gson.JsonObject card = chatutilities.core.pokemon.PokeShares.gifCard(link);
+        if (card == null) {
+            status("Ese enlace no es un GIF permitido.", Theme.WARN);
+            return false;
+        }
+        if (!chatutilities.core.pokemon.PokeShares.sendPrivate(target, card, chatutilities.core.pokemon.PokeShares.GIF_LINE)) {
+            status("Sin conexi\u00f3n con Amigos. Int\u00e9ntalo en un momento.", Theme.DANGER);
+            return false;
+        }
+        chatutilities.core.gif.GifSaved.sent(chatutilities.core.pokemon.PokeShares.gifUrl(card));
+        return true;
     }
 
     @Override
@@ -871,12 +915,17 @@ public class ChatSection extends Section {
             int unread = ChatUtilitiesCore.LOG.unreadPrivate(p);
             PlayerSkinDrawer.draw(c, PlayerHeads.get(p), x + 4, ry + 3, 8);
             int nameColor = sel ? Theme.ACCENT : friend || unread > 0 ? Theme.TEXT : Theme.DIM;
-            String shown = tr.trimToWidth(p, tpX() - 36 - (friend ? 8 : 0));
+            boolean fav = friend && chatutilities.core.friends.Favorites.is(p);
+            String shown = tr.trimToWidth(p, tpX() - 36 - (friend ? 8 : 0) - (fav ? 8 : 0));
             c.drawText(tr, shown, x + 16, ry + 3, nameColor, false);
             int mark = x + 18 + tr.getWidth(shown);
+            if (fav) {
+                // Favourite: the star, and the online dot after it (the star no longer hides it).
+                c.drawText(tr, "\u2605", mark, ry + 3, 0xFFFFD34D, false);
+                mark += 8;
+            }
             if (friend) {
-                boolean fav = chatutilities.core.friends.Favorites.is(p);
-                c.drawText(tr, fav ? "\u2605" : "\u25cf", mark, ry + 3, fav ? 0xFFFFD34D : Theme.SUCCESS, false);
+                c.drawText(tr, "\u25cf", mark, ry + 3, Theme.SUCCESS, false);
                 mark += 8;
             }
             drawModMark(c, mark, ry + 2, chatutilities.core.friends.ModPresence.of(p));
@@ -977,8 +1026,23 @@ public class ChatSection extends Section {
             cancelReply();
             return true;
         }
+        if (button == 1) {
+            ChatEntry gc = view == View.PRIVATE ? bubbles.cardAt(mx, my) : list().cardAt(mx, my);
+            String saved = gc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(gc);
+            if (saved != null) {
+                boolean fav = chatutilities.core.gif.GifSaved.toggleFavourite(saved);
+                status(fav ? "GIF guardado en Favoritos." : "GIF quitado de Favoritos.", Theme.MUTED);
+                return true;
+            }
+        }
         if (button == 0) {
             ChatEntry pc = view == View.PRIVATE ? bubbles.cardAt(mx, my) : list().cardAt(mx, my);
+            String gifUrl = pc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(pc);
+            if (gifUrl != null) {
+                // With "Cargar al tocar" the click loads it; otherwise a click on a GIF does nothing.
+                chatutilities.core.gif.Gifs.tap(gifUrl);
+                return true;
+            }
             chatutilities.core.pokemon.PokeCard card = pc == null ? null : chatutilities.core.pokemon.PokeShares.of(pc);
             String from = pc == null || pc.fromMe() || pc.type() == chatutilities.core.chat.MessageType.PRIVATE_OUT ? "" : pc.sender();
             if (card != null) {

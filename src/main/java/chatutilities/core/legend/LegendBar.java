@@ -12,16 +12,64 @@ import java.util.regex.Pattern;
 
 /**
  * Reads the server's boss bar of a legendary on the map, "Zapdos | 04:40" (seen on DiosesMon),
- * once a second. Only bars whose name is a Cobblemon species count, so other timers are ignored.
+ * once a second. In the legendary's world the bar also carries the distance to it; that part is
+ * read when it has a number with "m" or "bloques", and every new shape is written once to the log.
+ * Only bars whose name is a Cobblemon species count, so other timers are ignored. When the bar of a
+ * legendary goes away while you stay in the same world, its card ends (see {@link Legends#barGone}).
  */
 public final class LegendBar {
-    private static final Pattern BAR = Pattern.compile("^\\s*(.+?)\\s*[|\\u2502\\u2503\\u00a6]\\s*(\\d{1,2}):(\\d{2})\\s*$");
+    /** The countdown anywhere in the text: "04:40". */
+    private static final Pattern TIME = Pattern.compile("(?<![\\d:])(\\d{1,2}):(\\d{2})(?![\\d:])");
+    /** A distance: "120m", "120 m", "1.2km", "35 bloques". */
+    private static final Pattern DIST = Pattern.compile("(?i)(\\d+(?:[.,]\\d+)?)\\s*(km|m|metros|bloques|blocks)\\b");
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("ChatUtilities-Legendarios");
     private static long lastAt;
-    /** Bar texts already written to the log once, to check new formats. */
+    /** Bar shapes already written to the log once (digits replaced by #), to check new formats. */
     private static final Set<String> logged = new HashSet<>();
+    /** Legendaries whose bar was seen, by name, with when it was last seen. */
+    private static final java.util.Map<String, Long> seen = new java.util.HashMap<>();
+    private static Object seenWorld;
+    /** Seconds without its bar before the card ends. */
+    private static final long GONE_MS = 4_000L;
 
     private LegendBar() {
+    }
+
+    /** What a legendary bar says: the species, the time left and the distance ("" when absent). */
+    record Read(String name, long leftMs, String distance) {
+    }
+
+    /** Reads a bar text, or null when it is not a legendary's countdown. */
+    static Read read(String text, java.util.function.Predicate<String> isSpecies) {
+        Matcher t = TIME.matcher(text);
+        if (!t.find()) {
+            return null;
+        }
+        long left = (Long.parseLong(t.group(1)) * 60 + Long.parseLong(t.group(2))) * 1000L;
+        String rest = text.substring(0, t.start()) + " " + text.substring(t.end());
+        String distance = "";
+        Matcher d = DIST.matcher(rest);
+        if (d.find()) {
+            String unit = d.group(2).toLowerCase(Locale.ROOT);
+            distance = d.group(1) + (unit.equals("km") ? " km" : " m");
+            rest = rest.substring(0, d.start()) + " " + rest.substring(d.end());
+        }
+        // The name: the leading words made of letters (a separator, a number or a bracket ends it).
+        String head = rest.replaceAll("[^\\p{L}\\p{N} .'\\-]", "|").strip();
+        int cut = head.indexOf('|');
+        String name = (cut >= 0 ? head.substring(0, cut) : head).replaceAll("\\s+", " ").strip();
+        if (name.isEmpty()) {
+            return null;
+        }
+        // "Tapu Bulu" has two words; try the longest prefix that is a species.
+        String[] words = name.split(" ");
+        for (int n = words.length; n >= 1; n--) {
+            String candidate = String.join(" ", java.util.Arrays.copyOf(words, n));
+            if (isSpecies.test(candidate)) {
+                return new Read(candidate, left, distance);
+            }
+        }
+        return null;
     }
 
     public static void tick(long now) {
@@ -33,21 +81,32 @@ public final class LegendBar {
         if (mc.inGameHud == null || mc.player == null) {
             return;
         }
+        if (mc.world != seenWorld) {
+            // Another world or server: its bars are not the old ones, so nothing ended.
+            seenWorld = mc.world;
+            seen.clear();
+        }
+        Set<String> now1 = new HashSet<>();
         for (ClientBossBar bar : ((BossBarHudAccessor) mc.inGameHud.getBossBarHud()).chatutilities$bars().values()) {
             String text = bar.getName().getString();
-            Matcher m = BAR.matcher(text);
-            if (!m.find()) {
+            Read r = read(text, LegendBar::knownSpecies);
+            if (r == null) {
                 continue;
             }
-            String name = m.group(1).replaceAll("[^\\p{L}\\p{N} .'\\-]", "").strip();
-            if (name.isEmpty() || !species(name)) {
-                continue;
-            }
-            if (logged.add(name)) {
+            if (logged.add(text.replaceAll("\\d", "#"))) {
                 LOG.info("Legendario en bossbar: {}", text);
             }
-            long left = (Long.parseLong(m.group(2)) * 60 + Long.parseLong(m.group(3))) * 1000L;
-            Legends.onBossbar(name, left, now);
+            now1.add(r.name());
+            seen.put(r.name(), now);
+            Legends.onBossbar(r.name(), r.leftMs(), r.distance(), now);
+        }
+        var it = seen.entrySet().iterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            if (!now1.contains(e.getKey()) && now - e.getValue() > GONE_MS) {
+                it.remove();
+                Legends.barGone(e.getKey(), now);
+            }
         }
     }
 
@@ -78,15 +137,14 @@ public final class LegendBar {
         if (text.equals(lastText)) {
             return lastLegend;
         }
-        boolean legend = false;
-        Matcher m = BAR.matcher(text);
-        if (m.find()) {
-            String name = m.group(1).replaceAll("[^\\p{L}\\p{N} .'\\-]", "").strip();
-            legend = !name.isEmpty() && names.computeIfAbsent(name, LegendBar::species);
-        }
+        boolean legend = read(text, LegendBar::knownSpecies) != null;
         lastText = text;
         lastLegend = legend;
         return legend;
+    }
+
+    private static boolean knownSpecies(String name) {
+        return names.computeIfAbsent(name, LegendBar::species);
     }
 
     private static boolean species(String name) {

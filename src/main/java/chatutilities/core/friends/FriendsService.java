@@ -781,7 +781,19 @@ public final class FriendsService {
                 }
             }
             case "profile.ok" -> notice = new Notice("Perfil guardado.", false, System.currentTimeMillis());
-            case "info", "err" -> notice = new Notice(s(m, "text"), t.equals("err"), System.currentTimeMillis());
+            case "info", "err" -> {
+                String said = s(m, "text");
+                notice = new Notice(said, t.equals("err"), System.currentTimeMillis());
+                if (System.currentTimeMillis() - lastJoinAt < 8_000L) {
+                    // The answer to Unirme: shown on screen too, the panel may be closed by now.
+                    lastJoinAt = 0;
+                    if (t.equals("err")) {
+                        joinAsked.clear();
+                    }
+                    mc.execute(() -> chatutilities.core.ChatUtilitiesCore.notice(
+                            chatutilities.core.ChatUtilitiesCore.QuickKind.INFO, said));
+                }
+            }
             default -> {
             }
         }
@@ -1114,8 +1126,38 @@ public final class FriendsService {
     }
 
     /** Ask a friend who is hosting a raid to invite you. */
+    /** Friends whose raid you asked to join, by friend code, with when (the button turns into "Pedido"). */
+    private static final java.util.Map<String, Long> joinAsked = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile long lastJoinAt;
+    /** How long the request counts as sent: the friend has that long to invite you. */
+    public static final long JOIN_WAIT_MS = 90_000L;
+
+    /** Asks a friend who leads a raid to invite you; the server's answer comes as a floating notice. */
     public static boolean join(String code) {
-        return withCode("join", code);
+        return join(code, "");
+    }
+
+    /** Same, with the friend's name for the notice shown at once ("Pidiendo a X que te invite…"). */
+    public static boolean join(String code, String name) {
+        boolean ok = withCode("join", code);
+        if (ok) {
+            long now = System.currentTimeMillis();
+            joinAsked.put(code, now);
+            lastJoinAt = now;
+            chatutilities.core.ChatUtilitiesCore.notice(chatutilities.core.ChatUtilitiesCore.QuickKind.INFO,
+                    name == null || name.isEmpty() ? "Pidiendo que te inviten a la raid\u2026"
+                            : "Pidiendo a " + name + " que te invite a su raid\u2026");
+        } else {
+            chatutilities.core.ChatUtilitiesCore.notice(chatutilities.core.ChatUtilitiesCore.QuickKind.INFO,
+                    "Sin conexi\u00f3n con Amigos. Int\u00e9ntalo en un momento.");
+        }
+        return ok;
+    }
+
+    /** True while a request to join this friend's raid is waiting. */
+    public static boolean joinAsked(String code) {
+        Long at = code == null ? null : joinAsked.get(code);
+        return at != null && System.currentTimeMillis() - at < JOIN_WAIT_MS;
     }
 
     public static boolean deviceOk(String id) {

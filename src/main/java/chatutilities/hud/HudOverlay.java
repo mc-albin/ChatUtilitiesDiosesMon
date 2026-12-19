@@ -138,7 +138,13 @@ public final class HudOverlay {
 
     public static int[] legendRect(int sw, int sh) {
         ModConfig cfg = ModConfig.get();
-        return rect(cfg.legX, cfg.legY, Math.round(LEG_W * cfg.legScale), Math.round(LEG_H * cfg.legScale), sw, sh);
+        return rect(cfg.legX, cfg.legY, Math.round(legBase() * cfg.legScale), Math.round(LEG_H * cfg.legScale), sw, sh);
+    }
+
+    /** Width of the card before its scale: the one chosen in Mover avisos, or LEG_W. */
+    public static int legBase() {
+        int w = ModConfig.get().legWidth;
+        return w > 0 ? w : LEG_W;
     }
 
     /**
@@ -147,11 +153,16 @@ public final class HudOverlay {
      */
     /** Width the card needs so the name and "Capturado por …" fit whole: at least LEG_W, at most 300. */
     public static int legendW(TextRenderer tr, chatutilities.core.legend.Legends.Entry e, long now) {
+        if (ModConfig.get().legWidth > 0) {
+            // Width chosen by the player: the text is cut to fit.
+            return legBase();
+        }
         int tag = tr.getWidth("LEGENDARIO") + 9;
         int top = 42 + tr.getWidth(e.pokemon) + 8 + tag + 8;
         int bottom;
         if (e.end == chatutilities.core.legend.Legends.End.NONE) {
-            bottom = 42 + tr.getWidth("Quedan 00:00") + 6 + tr.getWidth(e.biome) + 8;
+            bottom = 42 + tr.getWidth("Quedan 00:00") + 6 + tr.getWidth(e.biome) + 8
+                    + (e.distance == null || e.distance.isEmpty() ? 0 : tr.getWidth(e.distance) + 6);
         } else {
             bottom = 42 + tr.getWidth(e.result(now)) + 8;
         }
@@ -166,7 +177,7 @@ public final class HudOverlay {
         int w = legendW(tr, e, now);
         // A wider card grows around its place: from the left edge on the left of the screen, from
         // the right edge on the right, so it never leaves the screen.
-        x -= Math.round((w - LEG_W) * s * ModConfig.get().legX);
+        x -= Math.round((w - legBase()) * s * ModConfig.get().legX);
         int a = (int) (alpha * 255);
         boolean xmas = chatutilities.ui.Xmas.on();
         // Christmas: pine green card, red bauble, gold tag. Otherwise the same shape in purple.
@@ -236,6 +247,11 @@ public final class HudOverlay {
                 int qx = tx + tr.getWidth("Quedan ");
                 c.drawText(tr, time, qx, 17, Theme.withAlpha(tcol, a), true);
                 int bx = qx + tr.getWidth(time) + 6;
+                if (e.distance != null && !e.distance.isEmpty()) {
+                    // In its world: how far it is, from the server's bar.
+                    c.drawText(tr, e.distance, bx, 17, Theme.withAlpha(0xFFFFFFFF, a), false);
+                    bx += tr.getWidth(e.distance) + 6;
+                }
                 c.drawText(tr, tr.trimToWidth(e.biome, Math.max(0, w - 8 - bx)), bx, 17, Theme.withAlpha(xmas ? 0xFF9FD3B4 : 0xFFB9A9D6, a), false);
             } else {
                 int col = switch (e.end) {

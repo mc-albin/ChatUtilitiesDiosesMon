@@ -504,11 +504,17 @@ public class FriendsSection extends Section {
             }
             if (f.raid() != null && f.raid().joinable()) {
                 bx -= 48;
-                relief(c, bx, by, 44, "Unirme", Theme.btn("join"), mouseX, mouseY, () -> {
-                    if (FriendsService.join(f.code())) {
-                        status("Pidiendo unirte a la raid de " + f.name() + "…", Theme.SUCCESS);
-                    }
-                });
+                if (FriendsService.joinAsked(f.code())) {
+                    // Already asked: no button until the request runs out.
+                    String asked = "Pedido";
+                    c.drawText(tr, asked, bx + (44 - tr.getWidth(asked)) / 2, by + 3, Theme.FAINT, false);
+                } else {
+                    relief(c, bx, by, 44, "Unirme", Theme.btn("join"), mouseX, mouseY, () -> {
+                        if (FriendsService.join(f.code(), f.name())) {
+                            status("Pidiendo unirte a la raid de " + f.name() + "…", Theme.SUCCESS);
+                        }
+                    });
+                }
             }
             String line = f.raid() != null ? f.raid().label() : f.online() ? "Conectado" : "Desconectado";
             int lineColor = f.raid() != null ? Theme.GOLD : f.online() ? Theme.MUTED : Theme.FAINT;

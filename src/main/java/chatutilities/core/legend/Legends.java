@@ -19,8 +19,11 @@ import java.util.regex.Pattern;
  *   <li>{@code ¡Captúralo antes de que pasen 10 minutos!}</li>
  *   <li>{@code POKÉMON LEGENDARIO ► El jugador P ha capturado el Pokemon Legendario X.}</li>
  *   <li>{@code POKÉMON LEGENDARIO ► El jugador P ha matado el Pokemon Legendario X.}</li>
- *   <li>{@code POKÉMON LEGENDARIO ► El Pokémon Legendario X ha desaparecido.}</li>
+ *   <li>{@code POKÉMON LEGENDARIO ► El Pokémon Legendario X ha desaparecido y no fue capturado...}</li>
+ *   <li>{@code El Pokémon Legendario X ha desaparecido.} (older form, in colour codes)</li>
  * </ul>
+ * When neither line arrives (it died in lava, or you were in another world), the card also ends
+ * a few seconds after the server's boss bar for it goes away.
  * The countdown is the 10 minutes the server announces. Spawns and endings are kept in
  * {@code legendarios.json} for the history in the Servidor tab.
  */
@@ -35,7 +38,7 @@ public final class Legends {
     private static final Pattern ENDED_BY = Pattern.compile(
             "El\\s+jugador\\s+(\\S+)\\s+ha\\s+(capturado|matado)\\s+(?:a\\s+|al\\s+)?(?:el\\s+)?Pok[eé]mon\\s+Legendario\\s+(.+?)\\s*\\.?$", FLAGS);
     private static final Pattern GONE = Pattern.compile(
-            "El\\s+Pok[eé]mon\\s+Legendario\\s+(.+?)\\s+ha\\s+desaparecido\\s*\\.?$", FLAGS);
+            "El\\s+Pok[eé]mon\\s+Legendario\\s+(.+?)\\s+ha\\s+desaparecido\\b.*$", FLAGS);
 
     public enum End { NONE, CAUGHT, KILLED, GONE }
 
@@ -47,6 +50,8 @@ public final class Legends {
         public End end = End.NONE;
         public String by = "";
         public long endAt;
+        /** Distance to it from the server's boss bar ("" when not in its world); not saved. */
+        public transient String distance = "";
 
         /** Still on the map (countdown running, no ending known). */
         public boolean active(long now) {
@@ -117,6 +122,10 @@ public final class Legends {
         if (m.find()) {
             Entry e = find(m.group(3), now);
             if (e == null) {
+                // Its boss bar may have gone a moment before this line: that card ended as "Desapareció".
+                e = endedByBar(m.group(3), now);
+            }
+            if (e == null) {
                 // Spawned before you joined (no line, no boss bar seen): still kept in the history.
                 e = new Entry();
                 e.pokemon = m.group(3).strip();
@@ -147,11 +156,12 @@ public final class Legends {
      * The server's boss bar of a legendary on the map ("Zapdos | 04:40"): starts a card for one that
      * spawned before you joined, and keeps the countdown in step with the server's.
      */
-    public static synchronized void onBossbar(String pokemon, long leftMs, long now) {
+    public static synchronized void onBossbar(String pokemon, long leftMs, String distance, long now) {
         load();
         long at = now - (WINDOW_MS - Math.min(WINDOW_MS, leftMs));
         Entry e = find(pokemon, now);
         if (e != null) {
+            e.distance = distance == null ? "" : distance;
             if (Math.abs(e.at - at) > 3_000L) {
                 e.at = at;
                 version++;
@@ -161,8 +171,33 @@ public final class Legends {
         e = new Entry();
         e.pokemon = pokemon.strip();
         e.at = at;
+        e.distance = distance == null ? "" : distance;
         LIST.add(e);
         trim();
+    }
+
+    /** The server's boss bar for that legendary went away and no line said how it ended. */
+    public static synchronized void barGone(String pokemon, long now) {
+        load();
+        Entry e = find(pokemon, now);
+        if (e != null && e.active(now)) {
+            e.end = End.GONE;
+            e.endAt = now;
+            e.distance = "";
+            changed();
+        }
+    }
+
+    /** A card of that species that its boss bar ended in the last 20 seconds, or null. */
+    private static Entry endedByBar(String pokemon, long now) {
+        String k = key(pokemon);
+        for (int i = LIST.size() - 1; i >= 0; i--) {
+            Entry e = LIST.get(i);
+            if (e.end == End.GONE && key(e.pokemon).equals(k) && now - e.endAt < 20_000L) {
+                return e;
+            }
+        }
+        return null;
     }
 
     /** The newest open spawn of that species (names compared without accents or case). */

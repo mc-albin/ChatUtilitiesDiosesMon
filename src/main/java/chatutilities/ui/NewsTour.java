@@ -22,28 +22,27 @@ public final class NewsTour {
     }
 
     private static final List<Step> STEPS = List.of(
-            new Step("events", -1, "body", "Eventos",
-                    "Nueva sección Eventos: mira los próximos eventos del servidor, marca Me interesa y te avisamos "
-                            + "10 minutos antes. En Proponer puedes enviar tu evento con imagen y el enlace de tu canal."),
-            new Step("stats", -1, "body", "Legendarios",
-                    "El aviso de legendario ahora es una tarjeta navideña con el Pokémon, la cuenta atrás y quién lo capturó, en lugar de la barra. "
-                            + "En Estadísticas, pestaña Legendarios, queda el historial de capturas."),
-            new Step("chat", -1, "body", "Copiar, reenviar y emojis",
-                    "Clic derecho en un mensaje para copiarlo o reenviarlo a un grupo, a un amigo o a un jugador. "
-                            + "Con el botón de la carita eliges emojis por categorías. En privados los mensajes se separan por día."),
-            new Step("amigos", -1, "body", "Amigos favoritos",
-                    "Marca la estrella para dejar a un amigo arriba y arrastra para ordenar la lista. "
-                            + "Pulsa En línea para aparecer desconectado: tus amigos no te verán conectado."),
-            new Step(null, -1, null, "Raids renovadas",
-                    "Raids tiene dos páginas: Mi sala, con el Pokémon en grande y el lobby con cabezas, y Anuncios, "
-                            + "con los mensajes de raid. Si un amigo está en una raid con hueco, te avisamos y puedes unirte desde Mi sala."),
-            new Step(null, -1, null, "Más cosas",
-                    "El aviso de huevo listo se mantiene hasta que lo recojas, con un contador de huevos esperando. Botón para "
-                            + "aceptar TP en los accesos rápidos, Recompensas Pokédex y Crianza. Ahora puedes renombrar grupos, "
-                            + "ver tu equipo con el panel abierto y moverlo en el editor de avisos."),
-            new Step(null, -1, null, "Directos del creador",
-                    "Junto a tu perfil está la caja de iAlbin73, el creador del mod. Cuando está en vivo en Twitch "
-                            + "tiene un punto rojo. Haz clic para ir a su canal o arrástrala para moverla."),
+            new Step("chat", -1, "body", "GIFs en privados y grupos",
+                    "Pega el enlace de un GIF de Giphy, Tenor, Imgur o Discord en un privado o en un grupo y se verá animado. "
+                            + "Solo lo reciben jugadores con el mod; en el chat del servidor y en el clan no se manda."),
+            new Step("chat", -1, "body", "Tus GIFs guardados",
+                    "El botón GIF junto a los emojis abre Recientes, con los que ya mandaste, y Favoritos. "
+                            + "Clic derecho en un GIF del chat para guardarlo. Un clic en la lista lo envía al momento."),
+            new Step("chat", -1, "body", "Emojis frecuentes",
+                    "Los emojis tienen la pestaña Frecuentes: arriba salen los que más usas. "
+                            + "Clic derecho en un emoji para marcarlo como favorito."),
+            new Step(null, -1, null, "Rueda de comandos",
+                    "La rueda suma visión nocturna, ir a tus protecciones por su nombre y visitar pwarps. "
+                            + "Agrega los pwarps que quieras escribiendo su nombre; te sugerimos los que existen."),
+            new Step(null, -1, null, "Legendarios",
+                    "La tarjeta del legendario muestra a cuántos metros está y ya no se queda pegada si el Pokémon desaparece. "
+                            + "Puedes apagarla en Configuración y cambiar su ancho en Mover avisos, arrastrando el borde derecho."),
+            new Step("amigos", -1, "body", "Raids y amigos",
+                    "Al pulsar Unirme verás un aviso de que tu petición se envió. En Configuración eliges si te avisan "
+                            + "de las raids de tus amigos y si ellos ven la tuya. El punto verde ya no lo tapa la estrella."),
+            new Step(null, -1, null, "Actualizaciones más seguras",
+                    "La flecha de actualización está ahora sobre la pestaña General. "
+                            + "El mod se actualiza sin borrarse y, si algo falla, vuelve a la versión anterior."),
             new Step(null, -1, null, "¡Feliz Navidad!",
                     "Hasta el 6 de enero el panel trae adornos con luces. Se apagan o se quitan en Configuración, Tema."));
 
@@ -73,6 +72,11 @@ public final class NewsTour {
     /** Shown once per version (also on a fresh install). */
     static boolean due() {
         return !Updater.currentVersion().equals(ModConfig.get().seenNews);
+    }
+
+    /** Starts the walk at its first step, skipping the question box (the Novedades button). */
+    void begin() {
+        go(0);
     }
 
     private void go(int i) {

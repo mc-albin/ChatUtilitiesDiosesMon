@@ -213,8 +213,18 @@ final class GroupsPane {
         list.setBounds(rx, y + HEAD_H + 4, rw, h - HEAD_H - 4 - INPUT_H - 6 - bar);
         int share = (INPUT_H + 4) * 2;
         int em = INPUT_H + 4;
-        input = owner.add(new UiField(tr, rx, y + h - INPUT_H, rw - 62 - share - em, INPUT_H, "Mensaje para «" + g.name() + "»…"));
+        boolean gifs = chatutilities.core.config.ModConfig.get().gifShow;
+        int gw = gifs ? INPUT_H + 8 : 0;
+        input = owner.add(new UiField(tr, rx, y + h - INPUT_H, rw - 62 - share - em - gw, INPUT_H, "Mensaje para «" + g.name() + "»…"));
         owner.emojiPicker().close();
+        owner.gifPicker().close();
+        if (gifs) {
+            owner.gifButton(rx + rw - 62 - share - em - gw + 4, y + h - INPUT_H, INPUT_H, url -> {
+                if (sendGif(g, url)) {
+                    list.toBottom();
+                }
+            });
+        }
         owner.emojiButton(rx + rw - 62 - share - em, y + h - INPUT_H, INPUT_H, () -> input);
         input.setMaxLength(256);
         input.setText(draft);
@@ -227,6 +237,21 @@ final class GroupsPane {
                 .tooltip("Compartir un ítem"));
         owner.add(new UiButton(rx + rw - 58, y + h - INPUT_H, 58, INPUT_H, "Enviar", UiButton.Style.ACCENT, this::send).solid());
         focusPending = true;
+    }
+
+    /** Sends a GIF link to the group and keeps it in Recientes. */
+    private boolean sendGif(Groups.Group g, String link) {
+        com.google.gson.JsonObject gif = chatutilities.core.pokemon.PokeShares.gifCard(link);
+        if (gif == null) {
+            owner.status("Ese enlace no es un GIF permitido.", Theme.WARN);
+            return false;
+        }
+        if (!Groups.send(g.id(), "", gif)) {
+            owner.status("Sin conexi\u00f3n con Amigos.", Theme.DANGER);
+            return false;
+        }
+        chatutilities.core.gif.GifSaved.sent(chatutilities.core.pokemon.PokeShares.gifUrl(gif));
+        return true;
     }
 
     /** Group waiting for "¿Seguro?" in the card in the middle, or null. */
@@ -298,6 +323,18 @@ final class GroupsPane {
         }
         String text = input.getText().strip();
         if (text.isEmpty()) {
+            return;
+        }
+        if (chatutilities.core.pokemon.PokeShares.gifCard(text) != null) {
+            // A GIF link alone: sent as a GIF to the group (only mod users are in groups).
+            if (sendGif(g, text)) {
+                input.setText("");
+                list.toBottom();
+            }
+            return;
+        }
+        if (chatutilities.core.gif.GifLinks.mentionsGifSite(text)) {
+            owner.status(java.util.Objects.requireNonNullElse(chatutilities.core.gif.GifLinks.refusal(text), "Ese enlace no se puede mandar."), Theme.WARN);
             return;
         }
         if (!Groups.send(g.id(), text, null, replyTo)) {
@@ -711,8 +748,22 @@ final class GroupsPane {
                 return true;
             }
         }
+        if (button == 1) {
+            ChatEntry gc = list.cardAt(mx, my);
+            String saved = gc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(gc);
+            if (saved != null) {
+                boolean fav = chatutilities.core.gif.GifSaved.toggleFavourite(saved);
+                owner.status(fav ? "GIF guardado en Favoritos." : "GIF quitado de Favoritos.", Theme.MUTED);
+                return true;
+            }
+        }
         if (button == 0) {
             ChatEntry pc = list.cardAt(mx, my);
+            String gifUrl = pc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(pc);
+            if (gifUrl != null) {
+                chatutilities.core.gif.Gifs.tap(gifUrl);
+                return true;
+            }
             if (pc != null) {
                 var mc = net.minecraft.client.MinecraftClient.getInstance();
                 String from = pc.fromMe() ? "" : pc.sender();
