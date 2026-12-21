@@ -58,8 +58,15 @@ public class UiSlider extends ClickableWidget {
         }
     }
 
+    /** Room for the value at the right of a slider without a label, so the handle never covers it. */
+    private static final int VALUE_W = 46;
+
+    private int track() {
+        return label.isEmpty() ? width - VALUE_W : width;
+    }
+
     private void setFromMouse(double mx) {
-        double t = (mx - (getX() + 4)) / Math.max(1, width - 8);
+        double t = (mx - (getX() + 4)) / Math.max(1, track() - 8);
         set(min + Math.max(0, Math.min(1, t)) * (max - min));
     }
 
@@ -98,14 +105,20 @@ public class UiSlider extends ClickableWidget {
         int x = getX();
         int y = getY();
         boolean hover = isHovered();
-        Theme.box(c, x, y, width, height, Theme.R_SMALL, Theme.FIELD, hover ? Theme.BORDER_STRONG : Theme.BORDER);
+        int w = track();
+        Theme.box(c, x, y, w, height, Theme.R_SMALL, Theme.FIELD, hover ? Theme.BORDER_STRONG : Theme.BORDER);
         double t = max > min ? (value - min) / (max - min) : 0;
-        int fillW = (int) Math.round((width - 4) * t);
+        int fillW = (int) Math.round((w - 4) * t);
         if (fillW > 0) {
             Theme.round(c, x + 2, y + 2, fillW, height - 4, 2, Theme.withAlpha(Theme.ACCENT, hover ? 0x66 : 0x48));
         }
-        int kx = x + 2 + Math.max(0, Math.min(width - 7, fillW - 2));
+        int kx = x + 2 + Math.max(0, Math.min(w - 7, fillW - 2));
         Theme.round(c, kx, y + 1, 3, height - 2, 1, Theme.ACCENT);
+        if (label.isEmpty()) {
+            String v = format.apply(value);
+            c.drawText(tr, v, x + width - tr.getWidth(v), y + (height - 8) / 2, Theme.TEXT, false);
+            return;
+        }
         String text = label + ": " + format.apply(value);
         c.drawText(tr, text, x + (width - tr.getWidth(text)) / 2, y + (height - 8) / 2, Theme.TEXT, true);
     }

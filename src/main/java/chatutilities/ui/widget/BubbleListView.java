@@ -36,7 +36,7 @@ public class BubbleListView {
 
     /** {@code day}: label of the day this bubble opens, or "" when it is not the first of its day. */
     private record Bubble(ChatEntry entry, boolean mine, String peer, List<OrderedText> lines, int width, String time,
-                          int height, chatutilities.core.chat.Replies.Quote quote, String quoteText,
+                          int height, chatutilities.core.chat.Replies.Quote quote, List<OrderedText> quoteText,
                           chatutilities.core.pokemon.PokeCard card, net.minecraft.item.ItemStack item, String day,
                           String gif, int gifW, int gifH) {
         boolean shared() {
@@ -47,8 +47,12 @@ public class BubbleListView {
     /** Place of a GIF that is not shown yet (loading, waiting for a click, failed). */
     private static final int GIF_PH_W = 120;
     private static final int GIF_PH_H = 34;
+    private static final int GIF_WAIT_H = 90;
 
-    private static final int QUOTE_H = 22;
+    /** Quote plate: the name line and every line of the quoted text. */
+    private static int quoteH(List<OrderedText> lines) {
+        return 13 + Math.max(1, lines.size()) * 9;
+    }
     private static final int CARD_W = 150;
     private static final int CARD_H = 30;
     /** Cards drawn in the last frame: x, y, w, h, and their message. */
@@ -179,11 +183,16 @@ public class BubbleListView {
                 String time = TIME.format(at);
                 int bh = gs != null ? gs[1] + PAD * 2 : shared ? CARD_H + PAD * 2 : lines.size() * LINE + PAD * 2 - 1;
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
-                String qt = "";
+                List<OrderedText> qt = List.of();
                 if (q != null) {
-                    qt = tr.trimToWidth(chatutilities.core.chat.Replies.preview(q.body(), 120), maxText - 8);
-                    lw = Math.max(lw, Math.max(tr.getWidth(qt), tr.getWidth(q.sender())) + 8);
-                    bh += QUOTE_H + 2;
+                    qt = chatutilities.core.chat.Replies.wrap(tr,
+                            Text.literal(chatutilities.core.chat.Replies.preview(q.body(), 1000)), maxText - 8);
+                    int qw = tr.getWidth(q.sender());
+                    for (OrderedText l : qt) {
+                        qw = Math.max(qw, tr.getWidth(l));
+                    }
+                    lw = Math.max(lw, qw + 8);
+                    bh += quoteH(qt) + 2;
                 }
                 out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt, card, item, day, gif,
                         gs == null ? 0 : gs[0], gs == null ? 0 : gs[1]));
@@ -207,6 +216,8 @@ public class BubbleListView {
         replyEntry = null;
         hoverEntry = null;
         cardRects.clear();
+        saveRects.clear();
+        saveUrls.clear();
         cardEntries.clear();
         int by = y + h - 2 + scroll;
         for (int i = bubbles.size() - 1; i >= 0; i--) {
@@ -301,17 +312,28 @@ public class BubbleListView {
         if (b.quote() != null) {
             // The answered message, inside the bubble like WhatsApp: a darker plate with a gold bar.
             int qw = b.width() - PAD * 2;
-            Theme.round(c, bx + PAD, ty, qw, QUOTE_H, 3, Theme.withAlpha(0x000000, 0x55));
-            c.fill(bx + PAD, ty, bx + PAD + 2, ty + QUOTE_H, Theme.ACCENT);
+            int qh = quoteH(b.quoteText());
+            Theme.round(c, bx + PAD, ty, qw, qh, 3, Theme.withAlpha(0x000000, 0x55));
+            c.fill(bx + PAD, ty, bx + PAD + 2, ty + qh, Theme.ACCENT);
             c.drawText(tr, b.quote().sender(), bx + PAD + 5, ty + 2, Theme.ACCENT, false);
-            c.drawText(tr, b.quoteText(), bx + PAD + 5, ty + 12, Theme.MUTED, false);
-            ty += QUOTE_H + 2;
+            int ql = ty + 12;
+            for (OrderedText l : b.quoteText()) {
+                c.drawText(tr, l, bx + PAD + 5, ql, Theme.MUTED, false);
+                ql += 9;
+            }
+            ty += qh + 2;
         }
         if (b.gif() != null) {
             int gw = b.width() - PAD * 2;
             drawGif(c, tr, b.gif(), bx + PAD, ty, gw, b.gifH(), b.mine());
             cardRects.add(new int[]{bx + PAD, ty, gw, b.gifH()});
             cardEntries.add(b.entry());
+            int sx = b.mine() ? bx - 4 - SAVE : bx + b.width() + 4;
+            int sy = ty + b.gifH() / 2 - SAVE / 2;
+            boolean sh = mouseX >= sx && mouseX < sx + SAVE && mouseY >= sy && mouseY < sy + SAVE && mouseY >= y && mouseY < y + h;
+            drawSave(c, sx, sy, b.gif(), sh);
+            saveRects.add(new int[]{sx, sy});
+            saveUrls.add(b.gif());
         } else if (b.card() != null) {
             drawCard(c, tr, b, bx + PAD, ty, b.width() - PAD * 2);
         } else if (b.item() != null) {
@@ -364,22 +386,21 @@ public class BubbleListView {
         cardEntries.add(b.entry());
     }
 
-    /** Size a GIF takes in a bubble: its own once loaded, a small plate before. */
+    /** Size a GIF takes in a bubble: its own once known, a plate before. Never loads it. */
     public static int[] gifSize(String url) {
         var cfg = chatutilities.core.config.ModConfig.get();
-        if (cfg.gifShow && (!cfg.gifTap || chatutilities.core.gif.Gifs.tapped(url))) {
-            var g = chatutilities.core.gif.Gifs.get(url);
-            if (g != null && g.state() == chatutilities.core.gif.Gifs.State.READY) {
-                return new int[]{Math.max(40, g.width()), g.height()};
-            }
+        if (!cfg.gifShow || cfg.gifTap && !chatutilities.core.gif.Gifs.tapped(url)) {
+            return new int[]{GIF_PH_W, GIF_PH_H};
         }
-        return new int[]{GIF_PH_W, GIF_PH_H};
+        int[] s = chatutilities.core.gif.Gifs.size(url);
+        return s == null ? new int[]{GIF_PH_W, GIF_WAIT_H} : new int[]{Math.max(40, s[0]), Math.max(20, s[1])};
     }
 
-    /** A GIF in the chat, or the plate that stands for it (hidden, click to load, loading, failed). */
+    /** A GIF in the chat, or the plate that stands for it (hidden, click to load, on its way, failed). */
     public static void drawGif(DrawContext c, TextRenderer tr, String url, int gx, int gy, int gw, int gh, boolean mine) {
         var cfg = chatutilities.core.config.ModConfig.get();
-        String label;
+        long now = System.currentTimeMillis();
+        String label = "";
         if (!cfg.gifShow) {
             label = "GIF oculto";
         } else if (cfg.gifTap && !chatutilities.core.gif.Gifs.tapped(url)) {
@@ -389,24 +410,72 @@ public class BubbleListView {
             if (g == null) {
                 label = "GIF no permitido";
             } else if (g.state() == chatutilities.core.gif.Gifs.State.READY) {
-                var frame = g.frame(System.currentTimeMillis());
+                var frame = g.frame(now);
                 if (frame != null) {
                     com.mojang.blaze3d.systems.RenderSystem.enableBlend();
                     com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
-                    int dx = gx + Math.max(0, (gw - g.width()) / 2);
-                    c.drawTexture(frame, dx, gy, g.width(), g.height(), 0, 0, g.width(), g.height(), g.width(), g.height());
+                    // Narrow panels: scaled to the room there is, keeping its shape.
+                    float s = Math.min(1f, Math.min((float) gw / g.width(), (float) gh / g.height()));
+                    int dw = Math.max(1, Math.round(g.width() * s));
+                    int dh = Math.max(1, Math.round(g.height() * s));
+                    c.drawTexture(frame, gx + (gw - dw) / 2, gy + (gh - dh) / 2, dw, dh, 0, 0,
+                            g.width(), g.height(), g.width(), g.height());
                     return;
                 }
-                label = "Cargando GIF\u2026";
             } else if (g.state() == chatutilities.core.gif.Gifs.State.FAILED) {
                 label = g.error().isEmpty() ? "GIF no disponible" : g.error();
-            } else {
-                label = "Cargando GIF\u2026";
             }
+        }
+        if (label.isEmpty()) {
+            // On its way: a plate that breathes softly, without words.
+            int a = 0x38 + (int) (0x18 * (1 + Math.sin(now / 350.0)) / 2);
+            Theme.round(c, gx, gy, gw, gh, 3, Theme.withAlpha(Theme.MUTED, a));
+            return;
         }
         Theme.round(c, gx, gy, gw, gh, 3, Theme.withAlpha(0x000000, 0x55));
         String t = tr.trimToWidth(label, gw - 8);
         c.drawText(tr, t, gx + (gw - tr.getWidth(t)) / 2, gy + (gh - 8) / 2, mine ? Theme.BRIGHT : Theme.MUTED, false);
+    }
+
+    /** Side of the "guardar GIF" button. */
+    public static final int SAVE = 14;
+
+    /** The bookmark beside a GIF: outline when not saved, filled when it is in Favoritos. */
+    public static void drawSave(DrawContext c, int bx, int by, String url, boolean hover) {
+        boolean saved = chatutilities.core.gif.GifSaved.isFavourite(url);
+        int color = saved ? 0xFFFFD34D : hover ? Theme.BRIGHT : Theme.MUTED;
+        Theme.box(c, bx, by, SAVE, SAVE, 3, Theme.withAlpha(Theme.BASE, 0xD0), hover ? Theme.ACCENT : Theme.BORDER_STRONG);
+        int x = bx + 4;
+        int y = by + 3;
+        if (saved) {
+            c.fill(x, y, x + 6, y + 6, color);
+            c.fill(x, y + 6, x + 2, y + 8, color);
+            c.fill(x + 4, y + 6, x + 6, y + 8, color);
+            c.fill(x + 2, y + 6, x + 4, y + 7, color);
+            return;
+        }
+        c.fill(x, y, x + 6, y + 1, color);
+        c.fill(x, y + 1, x + 1, y + 8, color);
+        c.fill(x + 5, y + 1, x + 6, y + 8, color);
+        c.fill(x + 1, y + 6, x + 2, y + 7, color);
+        c.fill(x + 4, y + 6, x + 5, y + 7, color);
+        c.fill(x + 2, y + 5, x + 4, y + 6, color);
+    }
+
+    private final List<int[]> saveRects = new ArrayList<>();
+    private final List<String> saveUrls = new ArrayList<>();
+
+    /** Click on the bookmark beside a GIF: its link, or null. */
+    public String saveAt(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
+        for (int i = 0; i < saveRects.size(); i++) {
+            int[] r = saveRects.get(i);
+            if (mx >= r[0] && mx < r[0] + SAVE && my >= r[1] && my < r[1] + SAVE && my >= y && my < y + h) {
+                return saveUrls.get(i);
+            }
+        }
+        return null;
     }
 
     /** Click on a shared Pokémon: its message, or null. */

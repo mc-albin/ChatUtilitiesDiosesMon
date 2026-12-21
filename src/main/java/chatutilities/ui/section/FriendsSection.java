@@ -516,7 +516,7 @@ public class FriendsSection extends Section {
                     });
                 }
             }
-            String line = f.raid() != null ? f.raid().label() : f.online() ? "Conectado" : "Desconectado";
+            String line = f.raid() != null ? f.raid().label() : f.where();
             int lineColor = f.raid() != null ? Theme.GOLD : f.online() ? Theme.MUTED : Theme.FAINT;
             c.drawText(tr, tr.trimToWidth(line, Math.max(0, bx - 6 - tx)), tx, ry + 13, lineColor, false);
             String friendName = f.name();

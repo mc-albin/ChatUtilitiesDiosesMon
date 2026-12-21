@@ -128,7 +128,7 @@ public final class GifPicker {
                 int cx = px + PAD + col * CW;
                 int cy = gridTop() + r * CH;
                 Theme.round(c, cx + 1, cy + 1, CW - 2, CH - 2, 3, i == hover ? Theme.CARD_HOVER : Theme.withAlpha(0x000000, 0x40));
-                drawThumb(c, tr, list.get(i), cx + 3, cy + 3, CW - 6, CH - 6, now);
+                drawThumb(c, tr, list.get(i), cx + 3, cy + 3, CW - 6, CH - 6, now, i == hover);
                 if (GifSaved.isFavourite(list.get(i))) {
                     Theme.round(c, cx + CW - 6, cy + 3, 3, 3, 1, 0xFFFFD34D);
                 }
@@ -147,15 +147,19 @@ public final class GifPicker {
     }
 
     /** A GIF fitted in a cell, keeping its shape. */
-    private static void drawThumb(DrawContext c, TextRenderer tr, String url, int x, int y, int w, int h, long now) {
-        Gifs.Gif g = Gifs.get(url);
+    private static void drawThumb(DrawContext c, TextRenderer tr, String url, int x, int y, int w, int h, long now, boolean move) {
+        Gifs.Gif g = move ? Gifs.get(url) : null;
+        if (g == null || g.state() != Gifs.State.READY) {
+            g = Gifs.still(url);
+        }
         if (g == null || g.state() == Gifs.State.FAILED) {
             c.drawText(tr, "\u2715", x + (w - tr.getWidth("\u2715")) / 2, y + (h - 8) / 2, Theme.FAINT, false);
             return;
         }
         var frame = g.state() == Gifs.State.READY ? g.frame(now) : null;
         if (frame == null) {
-            c.drawText(tr, "\u2026", x + (w - tr.getWidth("\u2026")) / 2, y + (h - 8) / 2, Theme.FAINT, false);
+            int a = 0x28 + (int) (0x18 * (1 + Math.sin(now / 350.0)) / 2);
+            Theme.round(c, x, y, w, h, 3, Theme.withAlpha(Theme.MUTED, a));
             return;
         }
         float s = Math.min((float) w / g.width(), (float) h / g.height());

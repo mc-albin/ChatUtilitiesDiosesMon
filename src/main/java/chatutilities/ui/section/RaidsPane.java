@@ -252,11 +252,64 @@ final class RaidsPane {
         owner.status("Uniéndote a la raid de " + inv.from() + "…", Theme.SUCCESS);
     }
 
+    /** The "¿Seguro?" card is open. */
+    private boolean asking;
+
     private void start() {
         if (check()) {
+            asking = true;
+        }
+    }
+
+    private int[] askCard() {
+        int cw = Math.min(210, cardW - 12);
+        return new int[]{cardX + (cardW - cw) / 2, cardY + 10, cw, 66};
+    }
+
+    void renderOverlay(DrawContext c, int mouseX, int mouseY) {
+        RaidParty.Lobby lobby = RaidParty.lobby(ChatUtilitiesCore.self());
+        if (asking && (mode != Mode.ROOM || lobby == null)) {
+            asking = false;
+        }
+        if (!asking) {
+            return;
+        }
+        int[] r = askCard();
+        c.getMatrices().push();
+        c.getMatrices().translate(0, 0, 400);
+        c.fill(cardX, cardY, cardX + cardW, sy + sh, Theme.withAlpha(0, 0x90));
+        Theme.box(c, r[0], r[1], r[2], r[3], Theme.R_PANEL, Theme.withAlpha(Theme.BASE, 0xF8), Theme.withAlpha(Theme.ACCENT, 0xC0));
+        String t = tr.trimToWidth("¿Seguro que quieres iniciar la raid?", r[2] - 8);
+        c.drawText(tr, t, r[0] + (r[2] - tr.getWidth(t)) / 2, r[1] + 10, Theme.BRIGHT, false);
+        String n = lobby.members().size() + " de " + lobby.maxPlayers() + " jugadores en la sala";
+        n = tr.trimToWidth(n, r[2] - 8);
+        c.drawText(tr, n, r[0] + (r[2] - tr.getWidth(n)) / 2, r[1] + 24, Theme.MUTED, false);
+        int by = r[1] + r[3] - 24;
+        int nx = r[0] + r[2] / 2 - ASK_W - 4;
+        int yx = r[0] + r[2] / 2 + 4;
+        Theme.relief(c, tr, nx, by, ASK_W, 16, "No", Theme.btn("cancel"),
+                mouseX >= nx && mouseX < nx + ASK_W && mouseY >= by && mouseY < by + 16);
+        Theme.relief(c, tr, yx, by, ASK_W, 16, "Sí, iniciar", 0xFF16A34A,
+                mouseX >= yx && mouseX < yx + ASK_W && mouseY >= by && mouseY < by + 16);
+        c.getMatrices().pop();
+    }
+
+    private static final int ASK_W = 76;
+
+    /** @return true when the "¿Seguro?" card used the click (any click outside "Sí" closes it) */
+    boolean overlayClicked(double mx, double my, int button) {
+        if (!asking) {
+            return false;
+        }
+        int[] r = askCard();
+        int by = r[1] + r[3] - 24;
+        int yx = r[0] + r[2] / 2 + 4;
+        asking = false;
+        if (button == 0 && mx >= yx && mx < yx + ASK_W && my >= by && my < by + 16 && check()) {
             ServerCommands.send("raids start");
             owner.status("Iniciando la raid…", Theme.SUCCESS);
         }
+        return true;
     }
 
     private void leave() {

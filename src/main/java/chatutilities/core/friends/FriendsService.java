@@ -88,7 +88,11 @@ public final class FriendsService {
         }
     }
 
-    public record Friend(String name, String code, boolean online, Raid raid) {
+    public record Friend(String name, String code, boolean online, Raid raid, int lobby) {
+        /** "Conectado", "En el lobby #2" or "Desconectado". */
+        public String where() {
+            return !online ? "Desconectado" : lobby > 0 ? "En el lobby #" + lobby : "Conectado";
+        }
     }
 
     public record Person(String name, String code, long at) {
@@ -313,6 +317,7 @@ public final class FriendsService {
         ticks++;
         if (socket != null && ticks % 20 == 0) {
             publishRaid();
+            publishPlace();
         }
         if (socket != null && ticks % 600 == 0) {
             WebSocket w = socket;
@@ -483,7 +488,8 @@ public final class FriendsService {
     /** Opens the socket with a session token; false when this attempt is no longer current. */
     private static boolean openSocket(String url, String session, int gen) throws Exception {
         String ws = url.replaceFirst("^http", "ws") + "/v1/ws?token=" + session
-                + (ModConfig.get().appearOffline ? "&hide=1" : "");
+                + (ModConfig.get().appearOffline ? "&hide=1" : "")
+                + "&ver=" + java.net.URLEncoder.encode(chatutilities.core.update.Updater.currentVersion(), StandardCharsets.UTF_8);
         WebSocket w = HTTP.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
                 .buildAsync(URI.create(ws), new Listener(gen))
@@ -492,6 +498,7 @@ public final class FriendsService {
             w.abort();
             return false;
         }
+        lastLobby = 0;
         socket = w;
         ModPresence.soon();
         IO.execute(() -> chatutilities.core.trade.Trade.refreshNotes(true));
@@ -680,6 +687,9 @@ public final class FriendsService {
                 com.google.gson.JsonElement card = m.get("card");
                 mc.execute(() -> chatutilities.core.pokemon.PokeShares.onReceive(from, ch, card));
             }
+            case "cfg.ok" -> chatutilities.core.config.Backup.onSaved();
+            case "cfg.err" -> chatutilities.core.config.Backup.onRefused(s(m, "text"));
+            case "cfg" -> chatutilities.core.config.Backup.onLoaded(l(m, "at"), s(m, "z"));
             case "poke.off" -> ModPresence.set(s(m, "to"), false);
             case "board" -> {
                 if (m.has("items") && m.get("items").isJsonArray()) {
@@ -897,7 +907,7 @@ public final class FriendsService {
                 JsonObject r = o.getAsJsonObject("raid");
                 raid = new Raid((int) l(r, "stars"), s(r, "pokemon"), (int) l(r, "members"), (int) l(r, "max"), s(r, "state"));
             }
-            friends.add(new Friend(s(o, "name"), s(o, "code"), b(o, "online"), raid));
+            friends.add(new Friend(s(o, "name"), s(o, "code"), b(o, "online"), raid, (int) l(o, "lobby")));
         }
         // Online first, then raids, then by name.
         friends.sort((x, y) -> {
@@ -1194,6 +1204,46 @@ public final class FriendsService {
         o.addProperty("op", op);
         o.addProperty("name", name);
         return send(o);
+    }
+
+    /** Lobby last told to the server (0 = none), and the last one read. */
+    private static volatile int lastLobby;
+    private static int seenLobby;
+
+    /** Tells friends when you enter or leave a lobby, once the same place was read twice in a row. */
+    private static void publishPlace() {
+        int now = chatutilities.core.info.Place.lobby();
+        boolean steady = now == seenLobby;
+        seenLobby = now;
+        if (!steady || now == lastLobby) {
+            return;
+        }
+        lastLobby = now;
+        JsonObject o = msg("place");
+        o.addProperty("lobby", now);
+        send(o);
+    }
+
+    /** Settings (packed text) kept with the account; the answer goes to Backup. False when not connected. */
+    public static boolean settingsPut(String packed) {
+        WebSocket w = socket;
+        if (w == null) {
+            return false;
+        }
+        // The server only takes a long message when it starts exactly like this.
+        String text = "{\"t\":\"cfg.put\",\"z\":\"" + packed + "\"}";
+        IO.execute(() -> sendNow(w, text));
+        return true;
+    }
+
+    public static boolean settingsGet() {
+        WebSocket w = socket;
+        if (w == null) {
+            return false;
+        }
+        String text = msg("cfg.get").toString();
+        IO.execute(() -> sendNow(w, text));
+        return true;
     }
 
     /** Shares your raid (only while you lead one) with your friends when it changes. */

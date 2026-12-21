@@ -5,13 +5,21 @@ import com.google.gson.GsonBuilder;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Persistent settings stored in config/chatutilitiesdiosesmon.json. */
 public final class ModConfig {
+    /** Floating notices of the server's short answers: paid, healed (you or your team), repaired, wait, night vision. */
+    public boolean quickPaid = true;
+    public boolean quickHeal = true;
+    public boolean quickRepair = true;
+    public boolean quickWait = true;
+    public boolean quickNight = true;
+    /** No notices or sounds while in one of the server's lobbies. */
+    public boolean lobbyQuiet = true;
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static ModConfig instance = new ModConfig();
     /** Set by the loader module before {@link #load()}. */
@@ -340,16 +348,38 @@ public final class ModConfig {
         save();
     }
 
+    private static String savedText;
+
+    /** Saves in the background; the file is written only when something changed. */
     public static void save() {
-        Path p = path();
-        try {
-            Files.createDirectories(p.getParent());
-            try (Writer w = Files.newBufferedWriter(p, StandardCharsets.UTF_8)) {
-                GSON.toJson(instance, w);
-            }
-        } catch (IOException e) {
-            System.err.println("[ChatUtilities] No se pudo guardar la config: " + e.getMessage());
+        String text = GSON.toJson(instance);
+        if (!text.equals(savedText)) {
+            savedText = text;
+            chatutilities.core.Disk.write(path(), text);
         }
+    }
+
+    static com.google.gson.JsonObject tree() {
+        return GSON.toJsonTree(instance).getAsJsonObject();
+    }
+
+    /** The current settings with the ones of a copy on top; unknown names are left out. */
+    static ModConfig merged(com.google.gson.JsonObject incoming) {
+        com.google.gson.JsonObject all = tree();
+        for (java.lang.reflect.Field f : ModConfig.class.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && incoming.has(f.getName())) {
+                all.add(f.getName(), incoming.get(f.getName()));
+            }
+        }
+        ModConfig next = GSON.fromJson(all, ModConfig.class);
+        next.sanitize();
+        return next;
+    }
+
+    /** Uses the settings of a copy (see Backup); throws, changing nothing, when they do not fit. */
+    static void replace(com.google.gson.JsonObject incoming) {
+        instance = merged(incoming);
+        save();
     }
 
     public void resetPositions() {

@@ -25,7 +25,7 @@ public abstract class BossBarHudMixin {
         }
         java.util.List<ClientBossBar> out = new java.util.ArrayList<>(all.size());
         for (ClientBossBar b : all) {
-            if (!LegendBar.isLegend(b)) {
+            if (!LegendBar.replaced(b)) {
                 out.add(b);
             } else {
                 LegendBar.hidden(b);

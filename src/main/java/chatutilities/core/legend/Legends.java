@@ -52,6 +52,19 @@ public final class Legends {
         public long endAt;
         /** Distance to it from the server's boss bar ("" when not in its world); not saved. */
         public transient String distance = "";
+        /** The same distance in metres, or -1 when it is not in your world. */
+        public transient double metres = -1;
+        /** The server's boss bar that is this legendary (two of the same species have one each). */
+        transient java.util.UUID bar;
+        /** It ended because its bar went away, not by a line of the server. */
+        transient boolean byBar;
+        /** Drawn on screen by the mod: its server bar can be hidden. */
+        public transient boolean shown;
+
+        /** In your world: the server says how far it is. */
+        public boolean near() {
+            return metres >= 0;
+        }
 
         /** Still on the map (countdown running, no ending known). */
         public boolean active(long now) {
@@ -92,24 +105,55 @@ public final class Legends {
         return out;
     }
 
-    /** Cards for the HUD: legendaries on the map, and the ones that just ended. */
+    /**
+     * Cards for the HUD: every legendary on the map and the ones that just ended. The ones in your
+     * world go first, nearest first; then the others, the one with less time left first.
+     */
     public static synchronized List<Entry> cards(long now) {
         load();
         List<Entry> out = new ArrayList<>();
-        for (int i = LIST.size() - 1; i >= 0 && out.size() < 3; i--) {
+        for (int i = LIST.size() - 1; i >= 0; i--) {
             Entry e = LIST.get(i);
             if (e.active(now) || e.end != End.NONE && now - e.endAt < RESULT_MS && now - e.at < WINDOW_MS + RESULT_MS) {
                 out.add(e);
             }
         }
+        if (out.size() > 1) {
+            out.sort((a, b) -> a.near() != b.near() ? (a.near() ? -1 : 1)
+                    : a.near() ? Double.compare(a.metres, b.metres) : Long.compare(a.at, b.at));
+        }
         return out;
     }
+
+    /** The cards are not being drawn (a screen is open, or the HUD is hidden). */
+    public static synchronized void noneShown() {
+        for (Entry e : BARS.values()) {
+            e.shown = false;
+        }
+    }
+
+    /** What the mod knows of a boss bar: null when it is not a legendary's, else whether its card is on screen. */
+    public static synchronized Boolean cardShown(java.util.UUID bar) {
+        Entry e = BARS.get(bar);
+        return e == null ? null : e.shown;
+    }
+
+    private static final java.util.Map<java.util.UUID, Entry> BARS = new java.util.HashMap<>();
 
     /** A system line (no "»"); true when it was about a legendary. */
     public static synchronized boolean onLine(String clean, long now) {
         load();
         Matcher m = SPAWN.matcher(clean);
         if (m.find()) {
+            String k = key(m.group(1));
+            for (Entry b : LIST) {
+                if (b.bar != null && b.biome.isEmpty() && b.active(now) && Math.abs(now - b.at) < 15_000L && key(b.pokemon).equals(k)) {
+                    // Its boss bar arrived a moment before this line: same legendary.
+                    b.biome = m.group(2).strip();
+                    changed();
+                    return true;
+                }
+            }
             Entry e = new Entry();
             e.pokemon = m.group(1).strip();
             e.biome = m.group(2).strip();
@@ -120,10 +164,16 @@ public final class Legends {
         }
         m = ENDED_BY.matcher(clean);
         if (m.find()) {
-            Entry e = find(m.group(3), now);
+            // Its boss bar may have gone a moment before this line: that card ended as "Desapareció".
+            Entry e = endedByBar(m.group(3), now);
+            End how = m.group(2).toLowerCase(Locale.ROOT).startsWith("captur") ? End.CAUGHT : End.KILLED;
+            if (e == null && twins(m.group(3), now) > 1) {
+                // Two or more of that species: the one whose bar goes away now is the one that ended.
+                WAITING.add(new Waiting(key(m.group(3)), how, m.group(1), now));
+                return true;
+            }
             if (e == null) {
-                // Its boss bar may have gone a moment before this line: that card ended as "Desapareció".
-                e = endedByBar(m.group(3), now);
+                e = find(m.group(3), now);
             }
             if (e == null) {
                 // Spawned before you joined (no line, no boss bar seen): still kept in the history.
@@ -133,58 +183,164 @@ public final class Legends {
                 LIST.add(e);
                 trim();
             }
-            e.end = m.group(2).toLowerCase(Locale.ROOT).startsWith("captur") ? End.CAUGHT : End.KILLED;
-            e.by = m.group(1);
-            e.endAt = now;
-            changed();
+            end(e, how, m.group(1), now);
             return true;
         }
         m = GONE.matcher(clean);
         if (m.find()) {
-            Entry e = find(m.group(1), now);
+            Entry gone = endedByBar(m.group(1), now);
+            if (gone != null) {
+                gone.byBar = false;
+                return true;
+            }
+            // Of two, the one with less time left is the one that leaves.
+            Entry e = oldest(m.group(1), now);
             if (e != null) {
-                e.end = End.GONE;
-                e.endAt = now;
-                changed();
+                end(e, End.GONE, "", now);
             }
             return true;
         }
         return false;
     }
 
-    /**
-     * The server's boss bar of a legendary on the map ("Zapdos | 04:40"): starts a card for one that
-     * spawned before you joined, and keeps the countdown in step with the server's.
-     */
-    public static synchronized void onBossbar(String pokemon, long leftMs, String distance, long now) {
-        load();
-        long at = now - (WINDOW_MS - Math.min(WINDOW_MS, leftMs));
-        Entry e = find(pokemon, now);
-        if (e != null) {
-            e.distance = distance == null ? "" : distance;
-            if (Math.abs(e.at - at) > 3_000L) {
-                e.at = at;
-                version++;
-            }
-            return;
-        }
-        e = new Entry();
-        e.pokemon = pokemon.strip();
-        e.at = at;
-        e.distance = distance == null ? "" : distance;
-        LIST.add(e);
-        trim();
+    private static void end(Entry e, End how, String by, long now) {
+        e.end = how;
+        e.by = by;
+        e.endAt = now;
+        e.byBar = false;
+        clearDistance(e);
+        changed();
     }
 
-    /** The server's boss bar for that legendary went away and no line said how it ended. */
-    public static synchronized void barGone(String pokemon, long now) {
+    private static void clearDistance(Entry e) {
+        e.distance = "";
+        e.metres = -1;
+    }
+
+    /** A capture line that waits to know which of two equal legendaries it was. */
+    private record Waiting(String species, End how, String by, long at) {
+    }
+
+    private static final List<Waiting> WAITING = new ArrayList<>();
+    private static final long WAIT_MS = 8_000L;
+    /** A bar and a spawn line are the same legendary when their clocks differ less than this. */
+    private static final long SAME_MS = 120_000L;
+
+    /** How many of that species are on the map. */
+    private static int twins(String pokemon, long now) {
+        String k = key(pokemon);
+        int n = 0;
+        for (Entry e : LIST) {
+            if (e.active(now) && key(e.pokemon).equals(k)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static Entry oldest(String pokemon, long now) {
+        String k = key(pokemon);
+        Entry best = null;
+        for (Entry e : LIST) {
+            if (e.end == End.NONE && key(e.pokemon).equals(k) && now - e.at < WINDOW_MS + 120_000L
+                    && (best == null || e.at < best.at)) {
+                best = e;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * One of the server's boss bars of a legendary on the map ("Zapdos | 04:40"): starts a card for
+     * one that spawned before you joined, and keeps the countdown in step with the server's.
+     */
+    public static synchronized void onBossbar(java.util.UUID bar, String pokemon, long leftMs, String distance,
+                                              double metres, long now) {
         load();
-        Entry e = find(pokemon, now);
-        if (e != null && e.active(now)) {
-            e.end = End.GONE;
-            e.endAt = now;
-            e.distance = "";
-            changed();
+        long at = now - (WINDOW_MS - Math.min(WINDOW_MS, leftMs));
+        Entry e = BARS.get(bar);
+        if (e != null && e.end != End.NONE) {
+            // Its line came first: the bar only takes a moment to go.
+            return;
+        }
+        if (e == null) {
+            e = free(pokemon, at, now);
+            if (e == null) {
+                e = new Entry();
+                e.pokemon = pokemon.strip();
+                e.at = at;
+                LIST.add(e);
+                trim();
+            }
+            e.bar = bar;
+            BARS.put(bar, e);
+        }
+        e.distance = distance == null ? "" : distance;
+        e.metres = metres;
+        if (Math.abs(e.at - at) > 3_000L) {
+            e.at = at;
+            version++;
+        }
+    }
+
+    /** The card of that species without a bar yet whose clock is closest, or null. */
+    private static Entry free(String pokemon, long at, long now) {
+        String k = key(pokemon);
+        Entry best = null;
+        for (Entry e : LIST) {
+            if (e.end == End.NONE && e.bar == null && key(e.pokemon).equals(k) && now - e.at < WINDOW_MS + 120_000L
+                    && Math.abs(e.at - at) < SAME_MS && (best == null || Math.abs(e.at - at) < Math.abs(best.at - at))) {
+                best = e;
+            }
+        }
+        return best;
+    }
+
+    /** That boss bar went away. When no line said how it ended, the card ends as "Desapareció". */
+    public static synchronized void barGone(java.util.UUID bar, long now) {
+        load();
+        Entry e = BARS.remove(bar);
+        if (e == null) {
+            return;
+        }
+        e.bar = null;
+        if (!e.active(now)) {
+            return;
+        }
+        String k = key(e.pokemon);
+        for (var it = WAITING.iterator(); it.hasNext(); ) {
+            Waiting w = it.next();
+            if (w.species().equals(k)) {
+                it.remove();
+                end(e, w.how(), w.by(), now);
+                return;
+            }
+        }
+        end(e, End.GONE, "", now);
+        e.byBar = true;
+    }
+
+    /** Another world or server: its bars are new ones, the old ones did not end. */
+    public static synchronized void forgetBars() {
+        for (Entry e : BARS.values()) {
+            e.bar = null;
+            e.shown = false;
+            clearDistance(e);
+        }
+        BARS.clear();
+    }
+
+    /** A capture whose bar never went away (no bars in this world): given to the oldest one. */
+    public static synchronized void tick(long now) {
+        for (var it = WAITING.iterator(); it.hasNext(); ) {
+            Waiting w = it.next();
+            if (now - w.at() > WAIT_MS) {
+                it.remove();
+                Entry e = oldest(w.species(), now);
+                if (e != null) {
+                    end(e, w.how(), w.by(), now);
+                }
+            }
         }
     }
 
@@ -193,7 +349,7 @@ public final class Legends {
         String k = key(pokemon);
         for (int i = LIST.size() - 1; i >= 0; i--) {
             Entry e = LIST.get(i);
-            if (e.end == End.GONE && key(e.pokemon).equals(k) && now - e.endAt < 20_000L) {
+            if (e.byBar && key(e.pokemon).equals(k) && now - e.endAt < 20_000L) {
                 return e;
             }
         }
@@ -265,11 +421,6 @@ public final class Legends {
         if (f == null) {
             return;
         }
-        try {
-            Files.createDirectories(f.getParent());
-            Files.writeString(f, new Gson().toJson(LIST));
-        } catch (Exception ignored) {
-            // Not saved: the cards still work for this session.
-        }
+        chatutilities.core.Disk.write(f, new Gson().toJson(LIST));
     }
 }

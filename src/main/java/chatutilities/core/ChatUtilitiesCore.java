@@ -44,7 +44,7 @@ public final class ChatUtilitiesCore {
     public static volatile long lastMessageNoticeAt;
 
     /** Short floating confirmation for quick actions (AFK / FEED), from the server's reply. */
-    public enum QuickKind { AFK_ON, AFK_OFF, FEED, HATCH, INFO }
+    public enum QuickKind { AFK_ON, AFK_OFF, FEED, HATCH, INFO, PAID, HEAL, TEAM, REPAIR, WAIT, NIGHT, NO }
 
     public record QuickNotice(QuickKind kind, String text, long at) {
     }
@@ -94,6 +94,9 @@ public final class ChatUtilitiesCore {
         long now = System.currentTimeMillis();
         TELEPORTS.onCommand(command, now);
         PAYS.onCommand(command, now);
+        if (command.strip().matches("(?i)(?:\\w+:)?(?:nv|nightvision)(?:\\s.*)?")) {
+            nightAt = now;
+        }
         chatutilities.core.info.ServerLookups.onCommand(command, now);
         chatutilities.core.info.Protections.onCommand(command, now);
         chatutilities.ui.section.HomesSection.onCommand(command, now);
@@ -150,6 +153,7 @@ public final class ChatUtilitiesCore {
         }
         long now = System.currentTimeMillis();
         checkQuickReply(clean, now);
+        checkReplies(clean, now);
         checkPrivateOffline(clean, now);
         PAYS.onLine(clean, now);
         chatutilities.core.info.ServerLookups.onLine(clean, now);
@@ -286,6 +290,62 @@ public final class ChatUtilitiesCore {
         }
     }
 
+    /** An action on the protection you stand in was sent: what to say if the server does not refuse it. */
+    private static volatile String protText;
+    private static volatile long protAt;
+    private static final long PROT_WAIT_MS = 1_500L;
+
+    /** The wheel asked for something on the protection here; the notice waits for the server's answer. */
+    public static void protectionAsked(String text) {
+        protText = text;
+        protAt = System.currentTimeMillis();
+    }
+
+    /** Night vision was asked for; its notice comes from the effect on the player. */
+    private static volatile long nightAt;
+    private static boolean night;
+
+    private static void checkReplies(String clean, long now) {
+        chatutilities.core.info.ServerReplies.Reply r = chatutilities.core.info.ServerReplies.read(clean);
+        if (r == null) {
+            return;
+        }
+        ModConfig cfg = ModConfig.get();
+        boolean on = switch (r.kind()) {
+            case PAID -> cfg.quickPaid;
+            case HEAL, TEAM -> cfg.quickHeal;
+            case REPAIR -> cfg.quickRepair;
+            case WAIT -> cfg.quickWait;
+            default -> now - protAt < 8_000L;
+        };
+        if (r.kind() == QuickKind.NO) {
+            protText = null;
+            protAt = 0;
+        }
+        if (on) {
+            quickNotice = new QuickNotice(r.kind(), r.text(), now);
+        }
+    }
+
+    private static void quickTick(long now) {
+        String t = protText;
+        if (t != null && now - protAt > PROT_WAIT_MS) {
+            protText = null;
+            quickNotice = new QuickNotice(QuickKind.INFO, t, now);
+        }
+        var p = MinecraftClient.getInstance().player;
+        if (p == null) {
+            return;
+        }
+        boolean has = p.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.NIGHT_VISION);
+        if (has != night) {
+            night = has;
+            if (now - nightAt < 5_000L && ModConfig.get().quickNight) {
+                quickNotice = new QuickNotice(QuickKind.NIGHT, has ? "Visión nocturna activada" : "Visión nocturna desactivada", now);
+            }
+        }
+    }
+
     private static boolean isSelf(String name) {
         return name != null && !name.isEmpty() && name.equalsIgnoreCase(self());
     }
@@ -333,8 +393,24 @@ public final class ChatUtilitiesCore {
     /** Game closing: save and wait for the files to be written. */
     public static void shutdown() {
         saveHistory();
+        ModConfig.save();
         ChatHistoryStore.flush();
         chatutilities.core.friends.FriendsService.disconnect();
+        Disk.flush();
+    }
+
+    /** Copies for another computer (see Backup): the returned part is slow and runs off the game thread. */
+    public static Runnable exportChats(com.google.gson.JsonObject out, boolean privates, java.util.Set<String> peers, boolean clan) {
+        return registries == null ? () -> { } : ChatHistoryStore.export(LOG, registries, out, privates, peers, clan);
+    }
+
+    public static java.util.function.IntSupplier importChats(com.google.gson.JsonObject chats) {
+        return ChatHistoryStore.importer(LOG, registries, chats);
+    }
+
+    /** Chats can be copied once you have entered a server in this session. */
+    public static boolean chatsReady() {
+        return registries != null;
     }
 
     public static void saveHistory() {
@@ -345,15 +421,15 @@ public final class ChatUtilitiesCore {
         }
     }
 
-    /** TP and payment histories (small files, written directly). */
+    /** TP and payment histories (small files). */
     private static void saveSmall(boolean force) {
         String tp = TELEPORTS.takeJson(force);
         if (tp != null) {
-            TeleportTracker.write(historyDir().resolve("tp.json"), tp);
+            Disk.write(historyDir().resolve("tp.json"), tp);
         }
         String pays = PAYS.takeJson(force);
         if (pays != null) {
-            TeleportTracker.write(historyDir().resolve("pagos.json"), pays);
+            Disk.write(historyDir().resolve("pagos.json"), pays);
         }
     }
 
@@ -376,6 +452,8 @@ public final class ChatUtilitiesCore {
         chatutilities.core.events.Events.tick(System.currentTimeMillis());
         chatutilities.core.live.Twitch.tick(System.currentTimeMillis());
         chatutilities.core.legend.LegendBar.tick(System.currentTimeMillis());
+        chatutilities.core.info.Place.tick(System.currentTimeMillis());
+        quickTick(System.currentTimeMillis());
         chatutilities.ui.section.HomesSection.watchClanMenu();
         PlayerDirectory.tick();
         PAYS.expire(System.currentTimeMillis());

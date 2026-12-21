@@ -100,6 +100,47 @@ public final class ChatLog {
         revision++;
     }
 
+    /** Adds lines of a copy in their place by time, skipping the ones already here; returns how many were new. */
+    public synchronized int merge(Channel channel, List<ChatEntry> incoming, List<String> names) {
+        ArrayDeque<ChatEntry> q = entries.get(channel);
+        java.util.Set<List<Object>> have = new java.util.HashSet<>();
+        for (ChatEntry e : q) {
+            have.add(identity(e));
+        }
+        List<ChatEntry> all = new ArrayList<>(q);
+        int added = 0;
+        for (ChatEntry e : incoming) {
+            if (have.add(identity(e))) {
+                all.add(e);
+                added++;
+            }
+        }
+        if (added > 0) {
+            all.sort(java.util.Comparator.comparingLong(ChatEntry::time));
+            q.clear();
+            q.addAll(all.subList(Math.max(0, all.size() - MAX), all.size()));
+        }
+        // Conversations not in the list yet go behind the ones that are.
+        LinkedHashMap<String, String> order = new LinkedHashMap<>();
+        for (String n : names) {
+            if (!peers.containsKey(n.toLowerCase(Locale.ROOT))) {
+                order.put(n.toLowerCase(Locale.ROOT), n);
+            }
+        }
+        if (!order.isEmpty()) {
+            order.putAll(peers);
+            peers.clear();
+            peers.putAll(order);
+        }
+        revision++;
+        dirty = true;
+        return added;
+    }
+
+    private static List<Object> identity(ChatEntry e) {
+        return List.of(e.time(), e.type(), e.sender(), e.peer(), e.body());
+    }
+
     public synchronized List<ChatEntry> snapshot(Channel channel, Predicate<ChatEntry> filter) {
         List<ChatEntry> out = new ArrayList<>();
         for (ChatEntry e : entries.get(channel)) {

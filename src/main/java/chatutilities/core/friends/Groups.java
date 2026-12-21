@@ -363,6 +363,11 @@ public final class Groups {
     }
 
     private static void save() {
+        chatutilities.core.Disk.write(file(), export().toString());
+    }
+
+    /** Group messages kept on this computer, as they are stored. */
+    public static JsonObject export() {
         JsonObject root = new JsonObject();
         synchronized (Groups.class) {
             for (var en : MSGS.entrySet()) {
@@ -380,13 +385,59 @@ public final class Groups {
                 root.add(Long.toString(en.getKey()), g);
             }
         }
-        String text = root.toString();
-        try {
-            Path f = file();
-            Files.createDirectories(f.getParent());
-            Files.writeString(f, text, StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-            // kept in memory
+        return root;
+    }
+
+    private static JsonObject section(JsonObject chats) {
+        return chats.has("groups") && chats.get("groups").isJsonObject() ? chats.getAsJsonObject("groups") : new JsonObject();
+    }
+
+    /** Group messages in a copy; throws when they are not in the expected form. */
+    public static int count(JsonObject chats) {
+        int n = 0;
+        for (var en : section(chats).entrySet()) {
+            Long.parseLong(en.getKey());
+            n += en.getValue().getAsJsonObject().getAsJsonArray("m").size();
         }
+        return n;
+    }
+
+    /** Adds the group messages of a copy that are not here yet; only for groups you are still in. */
+    public static int importFrom(JsonObject chats) {
+        int added = 0;
+        synchronized (Groups.class) {
+            load();
+            for (var en : section(chats).entrySet()) {
+                long id = Long.parseLong(en.getKey());
+                if (get(id) == null) {
+                    continue;
+                }
+                List<ChatEntry> list = MSGS.computeIfAbsent(id, k -> new ArrayList<>());
+                java.util.Set<List<Object>> have = new java.util.HashSet<>();
+                list.forEach(e -> have.add(List.of(e.time(), e.sender(), e.body())));
+                for (JsonElement el : en.getValue().getAsJsonObject().getAsJsonArray("m")) {
+                    try {
+                        JsonObject o = el.getAsJsonObject();
+                        long at = o.get("a").getAsLong();
+                        String from = o.get("f").getAsString();
+                        String body = o.get("b").getAsString();
+                        if (from.matches("[A-Za-z0-9_]{1,16}") && body.length() <= 600 && have.add(List.of(at, from, body))) {
+                            list.add(new ChatEntry(at, MessageType.PLAYER, from, "grp:" + id, body, "", "",
+                                    from.equalsIgnoreCase(ChatUtilitiesCore.self()), Text.literal(body)));
+                            added++;
+                        }
+                    } catch (RuntimeException ignored) {
+                        // a broken line: the others are still good
+                    }
+                }
+                list.sort(java.util.Comparator.comparingLong(ChatEntry::time));
+                while (list.size() > KEEP) {
+                    list.remove(0);
+                }
+            }
+            version++;
+        }
+        save();
+        return added;
     }
 }

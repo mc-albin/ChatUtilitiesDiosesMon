@@ -202,6 +202,21 @@ public final class Replies {
         METAS.clear();
     }
 
+    /** Most lines a quote shows; a chat message never needs more. */
+    public static final int QUOTE_MAX_LINES = 8;
+
+    /** The quoted text wrapped to the width, whole (cut only past {@link #QUOTE_MAX_LINES} lines). */
+    public static java.util.List<net.minecraft.text.OrderedText> wrap(net.minecraft.client.font.TextRenderer tr,
+                                                                        net.minecraft.text.Text text, int width) {
+        java.util.List<net.minecraft.text.OrderedText> lines = tr.wrapLines(text, Math.max(20, width));
+        if (lines.size() <= QUOTE_MAX_LINES) {
+            return lines;
+        }
+        java.util.List<net.minecraft.text.OrderedText> out = new java.util.ArrayList<>(lines.subList(0, QUOTE_MAX_LINES - 1));
+        out.add(net.minecraft.text.Text.literal("…").asOrderedText());
+        return out;
+    }
+
     /** Short one-line preview of a quoted text. */
     public static String preview(String body, int max) {
         String s = body.strip().replaceAll("\\s+", " ");

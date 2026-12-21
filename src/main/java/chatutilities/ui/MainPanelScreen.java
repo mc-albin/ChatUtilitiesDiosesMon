@@ -94,6 +94,7 @@ public class MainPanelScreen extends ScaledScreen {
             case ENDERCHEST -> new ItemStack(Items.ENDER_CHEST);
             case DEXREWARDS -> item("cobblemon", "pokedex_red", Items.BOOK);
             case CRIANZA -> item("cobblemon", "power_bracer", Items.GOLD_NUGGET);
+            case SIT -> new ItemStack(Items.OAK_STAIRS);
             case TPACCEPT -> new ItemStack(Items.ENDER_PEARL);
         };
     }
@@ -488,7 +489,7 @@ public class MainPanelScreen extends ScaledScreen {
         addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "✕", UiButton.Style.NORMAL, this::close).tooltip("Cerrar"));
         bx -= 20;
         addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "", UiButton.Style.NORMAL,
-                () -> client.setScreen(new ConfigScreen(this, ConfigScreen.Tab.ALERTS)))
+                () -> client.setScreen(new ConfigScreen(this, ConfigScreen.Tab.GENERAL)))
                 .texture(GEAR).tooltip("Configuración"));
         bx -= 20;
         addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "⇄", UiButton.Style.NORMAL, () -> {

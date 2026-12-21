@@ -22,6 +22,7 @@ public enum QuickCommand {
     ENDERCHEST("enderchest", "enderchest", "Cofre ender"),
     DEXREWARDS("dexrewards", "dexrewards", "Recompensas Pokédex"),
     CRIANZA("crianza", "crianza", "Crianza"),
+    SIT("sit", "sit", "Sentarse"),
     /** Accepts the newest incoming TP request; shown only while one is waiting. */
     TPACCEPT("tpaccept", "tpaccept", "Aceptar TP");
 

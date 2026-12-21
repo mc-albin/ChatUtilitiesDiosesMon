@@ -8,8 +8,8 @@ import net.minecraft.text.Text;
 
 /** Text field drawn as a dark box. The box is larger than the vanilla text area. */
 public class UiField extends TextFieldWidget {
-    private final int bx;
-    private final int by;
+    private int bx;
+    private int by;
     private final int bw;
     private final int bh;
 
@@ -27,6 +27,13 @@ public class UiField extends TextFieldWidget {
             hint = tr.trimToWidth(hint, Math.max(0, w - 10 - tr.getWidth("…"))).stripTrailing() + "…";
         }
         setPlaceholder(Text.literal(hint).withColor(Theme.FAINT));
+    }
+
+    /** Moves the whole box (lists that scroll). */
+    public void moveTo(int x, int y) {
+        bx = x;
+        by = y;
+        setPosition(x + 5, y + (bh - 8) / 2);
     }
 
     public int boxX() {

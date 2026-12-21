@@ -22,29 +22,34 @@ public final class NewsTour {
     }
 
     private static final List<Step> STEPS = List.of(
-            new Step("chat", -1, "body", "GIFs en privados y grupos",
-                    "Pega el enlace de un GIF de Giphy, Tenor, Imgur o Discord en un privado o en un grupo y se verá animado. "
-                            + "Solo lo reciben jugadores con el mod; en el chat del servidor y en el clan no se manda."),
-            new Step("chat", -1, "body", "Tus GIFs guardados",
-                    "El botón GIF junto a los emojis abre Recientes, con los que ya mandaste, y Favoritos. "
-                            + "Clic derecho en un GIF del chat para guardarlo. Un clic en la lista lo envía al momento."),
-            new Step("chat", -1, "body", "Emojis frecuentes",
-                    "Los emojis tienen la pestaña Frecuentes: arriba salen los que más usas. "
-                            + "Clic derecho en un emoji para marcarlo como favorito."),
-            new Step(null, -1, null, "Rueda de comandos",
-                    "La rueda suma visión nocturna, ir a tus protecciones por su nombre y visitar pwarps. "
-                            + "Agrega los pwarps que quieras escribiendo su nombre; te sugerimos los que existen."),
-            new Step(null, -1, null, "Legendarios",
-                    "La tarjeta del legendario muestra a cuántos metros está y ya no se queda pegada si el Pokémon desaparece. "
-                            + "Puedes apagarla en Configuración y cambiar su ancho en Mover avisos, arrastrando el borde derecho."),
-            new Step("amigos", -1, "body", "Raids y amigos",
-                    "Al pulsar Unirme verás un aviso de que tu petición se envió. En Configuración eliges si te avisan "
-                            + "de las raids de tus amigos y si ellos ven la tuya. El punto verde ya no lo tapa la estrella."),
-            new Step(null, -1, null, "Actualizaciones más seguras",
-                    "La flecha de actualización está ahora sobre la pestaña General. "
-                            + "El mod se actualiza sin borrarse y, si algo falla, vuelve a la versión anterior."),
+            new Step(null, -1, null, "Configuración nueva",
+                    "Los ajustes están ordenados en secciones, cada uno con su explicación. "
+                            + "Escribe en el buscador de arriba para encontrar cualquiera. Se abre con el engranaje del panel."),
+            new Step(null, -1, null, "Tus ajustes en otro equipo",
+                    "En Configuración, Copia, guarda tus ajustes en tu cuenta de Amigos o en un archivo. "
+                            + "En el archivo eliges si van tus chats y con qué personas. Al cargarlo no se borra ninguno."),
+            new Step("chat", -1, "body", "GIFs sin esperas",
+                    "Los GIFs se descargan al llegar y quedan guardados, así que se ven al momento. "
+                            + "El marcador que tienen al lado los guarda en tus favoritos."),
+            new Step("chat", -1, "body", "Responder en grupos",
+                    "En los grupos, haz doble clic en un mensaje para responderlo, igual que en privados."),
+            new Step(null, -1, null, "Todos los legendarios",
+                    "Verás una tarjeta por cada legendario que haya. Los de tu mundo salen arriba, "
+                            + "del más cercano al más lejano, con la distancia en grande."),
+            new Step(null, -1, null, "Avisos cortos",
+                    "Un aviso breve te dice quién te pagó, si tu equipo se curó, qué se reparó o cuánto debes esperar. "
+                            + "Cada uno se apaga en Configuración, Avisos."),
+            new Step("amigos", -1, "body", "En el lobby",
+                    "Mientras estás en un lobby no salen avisos ni sonidos. "
+                            + "Tus amigos con el mod ven en qué lobby estás, y tú en cuál están ellos."),
+            new Step(null, -1, null, "Pwarps en la rueda",
+                    "Al agregar un pwarp escribes el nick del dueño y el nombre del pwarp. "
+                            + "Con el nick puesto, te mostramos los que tiene."),
+            new Step("protections", -1, "body", "Protecciones más cómodas",
+                    "Un clic en cualquier parte de la tarjeta te lleva allí. "
+                            + "Para cambiar íconos, nombres u orden, pulsa Editar."),
             new Step(null, -1, null, "¡Feliz Navidad!",
-                    "Hasta el 6 de enero el panel trae adornos con luces. Se apagan o se quitan en Configuración, Tema."));
+                    "Hasta el 6 de enero el panel trae adornos con luces. Se quitan en Configuración, Apariencia."));
 
     private static final int BOX_W = 230;
     private static final Identifier ICON = Identifier.of(ChatUtilitiesCore.MOD_ID, "icon.png");

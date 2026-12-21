@@ -132,6 +132,11 @@ public final class Notifier {
     }
 
     public static void play(Category c) {
+        if (chatutilities.core.info.Place.quiet()
+                && !(MinecraftClient.getInstance().currentScreen instanceof chatutilities.ui.ConfigScreen)) {
+            // In the server's lobby (the settings still play their samples).
+            return;
+        }
         play(tone(c), volume(c));
     }
 

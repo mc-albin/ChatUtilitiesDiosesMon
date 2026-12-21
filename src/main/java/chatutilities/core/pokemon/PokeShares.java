@@ -302,6 +302,7 @@ public final class PokeShares {
         synchronized (PokeShares.class) {
             load();
             CARDS.put(key(e), card);
+            chatutilities.core.gif.Gifs.ahead(gifUrl(card));
             version++;
         }
         save();
@@ -311,6 +312,7 @@ public final class PokeShares {
         synchronized (PokeShares.class) {
             load();
             CARDS.put(key(e), card);
+            chatutilities.core.gif.Gifs.ahead(gifUrl(card));
             version++;
         }
         save();

@@ -53,10 +53,15 @@ public class QuickWheelScreen extends Screen {
     /** Name of the player warp being typed in the "+" card. */
     private net.minecraft.client.gui.widget.TextFieldWidget pwarpField;
     private int[] pwarpBox;
-    /** Player warp names the server suggested after "pwarp visit "; null until they arrive. */
-    private static List<String> pwarpNames;
-    private static long pwarpAskedAt;
-    private static final java.util.regex.Pattern PWARP_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_\\-]{1,32}");
+    /** The other box: the player who owns it ("visit <nick> <name>"). */
+    private net.minecraft.client.gui.widget.TextFieldWidget pwarpNick;
+    private int[] pwarpNickBox;
+    /** What the server suggested after "pwarp visit " (key "") and after each nick. */
+    private static final java.util.Map<String, List<String>> PWARPS = new java.util.HashMap<>();
+    private static final java.util.Map<String, Long> PWARP_ASKED = new java.util.HashMap<>();
+    private long nickTypedAt;
+    /** One word of the command: a nick or a name. */
+    private static final java.util.regex.Pattern PWARP_NAME = java.util.regex.Pattern.compile("[^\\s/\"]{1,32}");
     /** Action held with the left button; it moves when dragged, runs when released in place. */
     private Slot held;
     private double heldX;
@@ -164,7 +169,8 @@ public class QuickWheelScreen extends Screen {
             }
             all.add(new Slot("p:" + sub, label, icon, () -> {
                 ServerCommands.send("p member " + sub + " " + n);
-                say("Protección donde estás: " + label.substring(7) + " a " + n + ".", 0);
+                // The notice waits: with no protection here the server refuses, and that is what is shown.
+                ChatUtilitiesCore.protectionAsked("Pedido enviado: " + label.substring(7) + " a " + n);
             }));
         }
     }
@@ -234,11 +240,13 @@ public class QuickWheelScreen extends Screen {
         });
     }
 
-    /** A wheel place that visits one player warp ("pw:name"). */
+    /** A wheel place that visits one player warp: "pw:nick name", or "pw:name" when one word is enough. */
     private static Slot pwarpSlot(String id) {
-        String name = id.substring(3);
-        return new Slot(id, name, new ItemStack(Items.LODESTONE), () -> {
-            String cmd = "pwarp visit " + name;
+        String what = id.substring(3);
+        int cut = what.indexOf(' ');
+        String label = cut < 0 ? what : what.substring(cut + 1) + " \u00b7 " + what.substring(0, cut);
+        return new Slot(id, label, new ItemStack(Items.LODESTONE), () -> {
+            String cmd = "pwarp visit " + what;
             ChatUtilitiesCore.quickRequested(cmd);
             ServerCommands.send(cmd);
         });
@@ -262,18 +270,23 @@ public class QuickWheelScreen extends Screen {
         return id.startsWith("h0:") || id.startsWith("h1:") || id.startsWith("pt:") || id.startsWith("pw:");
     }
 
-    /** Asks the server which player warps it suggests after "pwarp visit " (Tab completion). */
-    private static void fetchPwarps() {
+    /** Asks the server what it suggests after "pwarp visit " and, with a nick, that player's warps. */
+    private static void fetchPwarps(String nick) {
         long now = System.currentTimeMillis();
         MinecraftClient mc = MinecraftClient.getInstance();
         var h = mc.getNetworkHandler();
-        if (h == null || now - pwarpAskedAt < 30_000L) {
+        String key = nick.toLowerCase(java.util.Locale.ROOT);
+        if (h == null || now - PWARP_ASKED.getOrDefault(key, 0L) < 30_000L) {
             return;
         }
-        pwarpAskedAt = now;
+        if (PWARP_ASKED.size() > 60) {
+            PWARP_ASKED.clear();
+            PWARPS.clear();
+        }
+        PWARP_ASKED.put(key, now);
         try {
             var d = h.getCommandDispatcher();
-            var parse = d.parse("pwarp visit ", h.getCommandSource());
+            var parse = d.parse("pwarp visit " + (nick.isEmpty() ? "" : nick + " "), h.getCommandSource());
             d.getCompletionSuggestions(parse).thenAccept(sug -> mc.execute(() -> {
                 List<String> out = new ArrayList<>();
                 for (var x : sug.getList()) {
@@ -282,15 +295,41 @@ public class QuickWheelScreen extends Screen {
                         out.add(n);
                     }
                 }
-                pwarpNames = out;
+                PWARPS.put(key, out);
             }));
         } catch (RuntimeException e) {
-            pwarpNames = List.of();
+            PWARPS.put(key, List.of());
         }
+    }
+
+    private static String word(net.minecraft.client.gui.widget.TextFieldWidget f) {
+        String t = f == null ? "" : f.getText().strip();
+        return PWARP_NAME.matcher(t).matches() ? t : "";
+    }
+
+    /** Id of the place for what is typed: nick and name, or only one of them; null when empty. */
+    private String typedPwarp() {
+        String nick = word(pwarpNick);
+        String name = word(pwarpField);
+        String both = (nick + " " + name).strip();
+        return both.isEmpty() ? null : "pw:" + both;
+    }
+
+    private net.minecraft.client.gui.widget.TextFieldWidget pwarpBoxOf(String hint) {
+        var f = new net.minecraft.client.gui.widget.TextFieldWidget(textRenderer, 0, 0, 120, 16, Text.literal(hint));
+        f.setMaxLength(32);
+        f.setPlaceholder(Text.literal(hint));
+        return f;
+    }
+
+    private void focusPwarp(boolean nick) {
+        pwarpNick.setFocused(nick);
+        pwarpField.setFocused(!nick);
     }
 
     private void openPicker() {
         pwarpField = null;
+        pwarpNick = null;
         picking = true;
         pickTab = -1;
         pickScroll = 0;
@@ -314,11 +353,14 @@ public class QuickWheelScreen extends Screen {
         pickTab = t;
         pickScroll = 0;
         if (t == TAB_PWARP) {
-            fetchPwarps();
-            pwarpField = new net.minecraft.client.gui.widget.TextFieldWidget(textRenderer, 0, 0, 120, 16, Text.literal("Pwarp"));
-            pwarpField.setMaxLength(32);
-            pwarpField.setPlaceholder(Text.literal("Nombre del pwarp"));
-            pwarpField.setFocused(true);
+            fetchPwarps("");
+            pwarpNick = pwarpBoxOf("Nick del dueño");
+            pwarpField = pwarpBoxOf("Nombre del pwarp");
+            pwarpNick.setChangedListener(typed -> {
+                nickTypedAt = System.currentTimeMillis();
+                pickScroll = 0;
+            });
+            focusPwarp(true);
         }
         refillHomes();
     }
@@ -340,16 +382,30 @@ public class QuickWheelScreen extends Screen {
             return;
         }
         if (pickTab == TAB_PWARP) {
-            String typed = pwarpField == null ? "" : pwarpField.getText().strip();
-            if (PWARP_NAME.matcher(typed).matches() && !o.contains("pw:" + typed)) {
-                pickList.add(new Slot("pw:" + typed, "Agregar " + typed, new ItemStack(Items.LODESTONE), null));
+            String nick = word(pwarpNick);
+            String name = word(pwarpField);
+            String typed = typedPwarp();
+            if (typed != null && !o.contains(typed)) {
+                pickList.add(new Slot(typed, "+ " + (name.isEmpty() ? nick : nick.isEmpty() ? name : name + " \u00b7 " + nick),
+                        new ItemStack(Items.LODESTONE), null));
             }
-            if (pwarpNames != null) {
-                String low = typed.toLowerCase(java.util.Locale.ROOT);
-                for (String n : pwarpNames) {
-                    String id = "pw:" + n;
-                    if (!n.equalsIgnoreCase(typed) && n.toLowerCase(java.util.Locale.ROOT).contains(low) && !o.contains(id)) {
-                        pickList.add(pwarpSlot(id));
+            if (!nick.isEmpty() && System.currentTimeMillis() - nickTypedAt > 500L) {
+                // A moment after the last letter, so the server is asked once and not per letter.
+                fetchPwarps(nick);
+            }
+            String lowNick = nick.toLowerCase(java.util.Locale.ROOT);
+            String low = name.toLowerCase(java.util.Locale.ROOT);
+            for (String n : PWARPS.getOrDefault(lowNick, List.of())) {
+                String id = "pw:" + (nick.isEmpty() ? "" : nick + " ") + n;
+                if (!id.equals(typed) && n.toLowerCase(java.util.Locale.ROOT).contains(low) && !o.contains(id)) {
+                    pickList.add(pwarpSlot(id));
+                }
+            }
+            if (!nick.isEmpty() && name.isEmpty()) {
+                // Nicks (or names) that start like what is typed: a click fills the box.
+                for (String n : PWARPS.getOrDefault("", List.of())) {
+                    if (n.toLowerCase(java.util.Locale.ROOT).startsWith(lowNick) && !n.equalsIgnoreCase(nick)) {
+                        pickList.add(new Slot("@nick:" + n, n, new ItemStack(Items.PLAYER_HEAD), null));
                     }
                 }
             }
@@ -585,6 +641,7 @@ public class QuickWheelScreen extends Screen {
     private void renderPicker(DrawContext c, int mouseX, int mouseY, float delta) {
         pickRows.clear();
         pwarpBox = null;
+        pwarpNickBox = null;
         if (pickTab >= 0) {
             // The server's list may arrive after the card opened.
             refillHomes();
@@ -592,7 +649,7 @@ public class QuickWheelScreen extends Screen {
         int w = 160;
         int rowH = 20;
         int fit = Math.max(1, (height - 40) / rowH);
-        int field = pickTab == TAB_PWARP ? 22 : 0;
+        int field = pickTab == TAB_PWARP ? 42 : 0;
         fit = Math.max(1, (height - 40 - field) / rowH);
         int rows = Math.min(fit, Math.max(1, pickList.size()));
         pickScroll = Math.max(0, Math.min(pickScroll, pickList.size() - rows));
@@ -607,16 +664,21 @@ public class QuickWheelScreen extends Screen {
             case 0 -> "Elige un home";
             case 1 -> "Elige un home del clan";
             case TAB_PROT -> "Elige una protección";
-            default -> "Escribe o elige un pwarp";
+            default -> "Agregar un pwarp";
         };
         c.drawText(textRenderer, title, x + 8, y + 7, Theme.ACCENT, false);
         int ry = y + 20;
         if (pwarpField != null && pickTab == TAB_PWARP) {
+            pwarpNick.setX(x + 8);
+            pwarpNick.setY(ry + 1);
+            pwarpNick.setWidth(w - 16);
+            pwarpNick.render(c, mouseX, mouseY, delta);
+            pwarpNickBox = new int[]{x + 8, ry + 1, w - 16, 16};
             pwarpField.setX(x + 8);
-            pwarpField.setY(ry + 1);
+            pwarpField.setY(ry + 21);
             pwarpField.setWidth(w - 16);
             pwarpField.render(c, mouseX, mouseY, delta);
-            pwarpBox = new int[]{x + 8, ry + 1, w - 16, 16};
+            pwarpBox = new int[]{x + 8, ry + 21, w - 16, 16};
             ry += field;
         }
         if (pickList.isEmpty()) {
@@ -624,7 +686,7 @@ public class QuickWheelScreen extends Screen {
                 case -1 -> "No hay más acciones.";
                 case TAB_PROT -> chatutilities.core.info.Protections.list() == null
                         ? "Abre tus protecciones en el panel." : "No hay más protecciones.";
-                case TAB_PWARP -> pwarpNames == null ? "Buscando pwarps…" : "Escribe su nombre.";
+                case TAB_PWARP -> "Escribe el nick y el nombre.";
                 default -> "Buscando homes…";
             };
             c.drawText(textRenderer, textRenderer.trimToWidth(empty, w - 20), x + 10, ry + 6, Theme.FAINT, false);
@@ -655,7 +717,13 @@ public class QuickWheelScreen extends Screen {
             if (pwarpBox != null && mx >= pwarpBox[0] && mx < pwarpBox[0] + pwarpBox[2] && my >= pwarpBox[1]
                     && my < pwarpBox[1] + pwarpBox[3]) {
                 pwarpField.mouseClicked(mx, my, button);
-                pwarpField.setFocused(true);
+                focusPwarp(false);
+                return true;
+            }
+            int[] nb = pwarpNickBox;
+            if (nb != null && mx >= nb[0] && mx < nb[0] + nb[2] && my >= nb[1] && my < nb[1] + nb[3]) {
+                pwarpNick.mouseClicked(mx, my, button);
+                focusPwarp(true);
                 return true;
             }
             for (int[] r : pickRows) {
@@ -667,6 +735,10 @@ public class QuickWheelScreen extends Screen {
                         openHomes(TAB_PROT);
                     } else if (id.equals("@pw")) {
                         openHomes(TAB_PWARP);
+                    } else if (id.startsWith("@nick:")) {
+                        pwarpNick.setText(id.substring(6));
+                        nickTypedAt = 0;
+                        focusPwarp(false);
                     } else {
                         addSlot(id);
                     }
@@ -751,14 +823,19 @@ public class QuickWheelScreen extends Screen {
         }
         if (picking && pickTab == TAB_PWARP && pwarpField != null) {
             // Typing a name: every key goes to the box, so letters like G do not close the wheel.
+            if (key == GLFW.GLFW_KEY_TAB) {
+                focusPwarp(!pwarpNick.isFocused());
+                return true;
+            }
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                String typed = pwarpField.getText().strip();
-                if (PWARP_NAME.matcher(typed).matches()) {
-                    addSlot("pw:" + typed);
+                if (pwarpNick.isFocused() && !word(pwarpNick).isEmpty() && word(pwarpField).isEmpty()) {
+                    focusPwarp(false);
+                } else if (typedPwarp() != null) {
+                    addSlot(typedPwarp());
                 }
                 return true;
             }
-            pwarpField.keyPressed(key, scan, modifiers);
+            (pwarpNick.isFocused() ? pwarpNick : pwarpField).keyPressed(key, scan, modifiers);
             return true;
         }
         if (key == ModConfig.get().wheelKey || key == GLFW.GLFW_KEY_ESCAPE) {
@@ -783,7 +860,7 @@ public class QuickWheelScreen extends Screen {
     @Override
     public boolean charTyped(char ch, int modifiers) {
         if (picking && pickTab == TAB_PWARP && pwarpField != null) {
-            return pwarpField.charTyped(ch, modifiers);
+            return (pwarpNick.isFocused() ? pwarpNick : pwarpField).charTyped(ch, modifiers);
         }
         return super.charTyped(ch, modifiers);
     }

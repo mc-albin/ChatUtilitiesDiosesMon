@@ -256,7 +256,9 @@ public class UiButton extends ClickableWidget {
                 available = width - (textX - x) - 4;
             }
         }
-        String label = tr.trimToWidth(getMessage().getString(), Math.max(0, available));
+        String whole = getMessage().getString();
+        // Short words on small buttons ("GIF") may use the padding too.
+        String label = !hasIcon && tr.getWidth(whole) <= width - 3 ? whole : tr.trimToWidth(whole, Math.max(0, available));
         int ty = style == Style.QUICK && hasIcon ? y + height - 13 : y + (height - 8) / 2;
         if (style == Style.TAB || hasIcon && style != Style.QUICK) {
             c.drawText(tr, label, textX, ty, color, false);

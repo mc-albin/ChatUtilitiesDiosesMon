@@ -97,7 +97,9 @@ public class ChatSection extends Section {
     private int barX;
     private int barY;
     private int barW;
-    private static final int REPLY_H = 22;
+    /** Height of the reply bar: the name line plus every line of the quote. */
+    private int replyH = 22;
+    private java.util.List<net.minecraft.text.OrderedText> replyLines = java.util.List.of();
     /** Last clicked message and when, for double click to answer. */
     private ChatEntry lastClicked;
     private long lastClickAt;
@@ -403,7 +405,14 @@ public class ChatSection extends Section {
         int ix = x;
         int iw = w;
         picker = null;
-        int bar = replying() ? REPLY_H + 4 : 0;
+        if (replying()) {
+            int rw = view == View.PRIVATE ? w - PEERS - 8 : w;
+            replyLines = chatutilities.core.chat.Replies.wrap(tr,
+                    Text.literal(chatutilities.core.chat.Replies.preview(chatutilities.core.chat.Replies.replyTo().body(), 1000)),
+                    rw - 30);
+            replyH = 13 + replyLines.size() * 9;
+        }
+        int bar = replying() ? replyH + 4 : 0;
         if (view == View.PRIVATE) {
             UiField name = add(new UiField(tr, x, y, PEERS, 16, "Nuevo chat…"));
             name.setText(pickerDraft);
@@ -437,7 +446,7 @@ public class ChatSection extends Section {
         }
         barX = ix;
         barW = iw;
-        barY = y + h - INPUT_H - 4 - REPLY_H;
+        barY = y + h - INPUT_H - 4 - replyH;
         String hint = switch (view) {
             case GENERAL, RAIDS, TRADE -> "Escribe en el chat\u2026";
             case CLAN -> "Mensaje para el clan…";
@@ -820,11 +829,14 @@ public class ChatSection extends Section {
     /** "Respondiendo a Name" with the quoted text, above the message box, and a ✕ to cancel. */
     private void drawReplyBar(DrawContext c, int mouseX, int mouseY) {
         ChatEntry q = chatutilities.core.chat.Replies.replyTo();
-        Theme.box(c, barX, barY, barW, REPLY_H, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xE0), Theme.BORDER);
-        c.fill(barX + 1, barY + 2, barX + 3, barY + REPLY_H - 2, Theme.ACCENT);
+        Theme.box(c, barX, barY, barW, replyH, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xE0), Theme.BORDER);
+        c.fill(barX + 1, barY + 2, barX + 3, barY + replyH - 2, Theme.ACCENT);
         c.drawText(tr, "Respondiendo a " + chatutilities.core.chat.Replies.author(q), barX + 8, barY + 3, Theme.ACCENT, false);
-        c.drawText(tr, tr.trimToWidth(chatutilities.core.chat.Replies.preview(q.body(), 200), barW - 30), barX + 8,
-                barY + 12, Theme.MUTED, false);
+        int ly = barY + 12;
+        for (net.minecraft.text.OrderedText line : replyLines) {
+            c.drawText(tr, line, barX + 8, ly, Theme.MUTED, false);
+            ly += 9;
+        }
         int cx = barX + barW - 16;
         boolean on = mouseX >= cx && mouseX < cx + 12 && mouseY >= barY + 5 && mouseY < barY + 17;
         c.drawText(tr, "\u2715", cx + 3, barY + 7, on ? Theme.BRIGHT : Theme.DIM, false);
@@ -992,6 +1004,7 @@ public class ChatSection extends Section {
         if (view == View.GROUPS) {
             groups.renderOverlay(c, mouseX, mouseY);
         } else if (view == View.RAIDS) {
+            raids.renderOverlay(c, mouseX, mouseY);
             raids.picker().renderOverlay(c, tr, mouseX, mouseY);
         } else if (picker != null) {
             picker.renderOverlay(c, tr, mouseX, mouseY);
@@ -1006,7 +1019,7 @@ public class ChatSection extends Section {
             return groups.overlayClicked(mx, my, button);
         }
         if (view == View.RAIDS) {
-            return raids.picker().mouseClicked(mx, my);
+            return raids.overlayClicked(mx, my, button) || raids.picker().mouseClicked(mx, my);
         }
         return picker != null && picker.mouseClicked(mx, my);
     }
@@ -1022,7 +1035,14 @@ public class ChatSection extends Section {
         if (view == View.PRIVATE ? bubbles.clickJump(mx, my) : list().clickJump(mx, my)) {
             return true;
         }
-        if (button == 0 && replying() && mx >= barX + barW - 18 && mx < barX + barW && my >= barY && my < barY + REPLY_H) {
+        if (button == 0) {
+            String keep = view == View.PRIVATE ? bubbles.saveAt(mx, my) : list().saveAt(mx, my);
+            if (keep != null) {
+                status(chatutilities.core.gif.GifSaved.toggleFavourite(keep) ? "GIF guardado en Favoritos." : "GIF quitado de Favoritos.", Theme.MUTED);
+                return true;
+            }
+        }
+        if (button == 0 && replying() && mx >= barX + barW - 18 && mx < barX + barW && my >= barY && my < barY + replyH) {
             cancelReply();
             return true;
         }

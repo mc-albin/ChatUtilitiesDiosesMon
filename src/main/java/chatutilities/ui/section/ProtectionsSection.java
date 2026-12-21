@@ -50,6 +50,8 @@ public class ProtectionsSection extends Section {
     /** Category shown (index into the config list), -1 for all; and whether it is being edited. */
     private int cat = -1;
     private boolean editing;
+    /** "Editar" is on: icons, names and order; off, a click anywhere on a card goes there. */
+    private boolean arranging;
     private final List<int[]> chips = new ArrayList<>();
 
     /** Cards on screen: x, y, w, h and the entry. */
@@ -222,6 +224,7 @@ public class ProtectionsSection extends Section {
         cats().add(new ModConfig.HomeCategory("", CAT_TAB));
         cat = cats().size() - 1;
         editing = true;
+        arranging = false;
         scroll = 0;
         ModConfig.save();
         screen.relayout();
@@ -311,12 +314,19 @@ public class ProtectionsSection extends Section {
             }
             return;
         }
-        addSearch(x + w - 150, 106);
+        addSearch(x + w - (hc != null ? 196 : 174), 106);
+        add(new UiButton(x + w - 64, y + 2, 44, ROW_H, arranging ? "Listo" : "Editar",
+                arranging ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
+                    arranging = !arranging;
+                    aliasFor = null;
+                    screen.relayout();
+                }).tooltip(arranging ? "Terminar de editar" : "Cambiar íconos, nombres y orden"));
         add(new UiButton(x + w - 18, y + 2, 18, ROW_H, "↻", UiButton.Style.NORMAL, () -> askList(true))
                 .tooltip("Actualizar"));
         if (hc != null) {
-            add(new UiButton(x + w - 40, y + 2, 18, ROW_H, "✎", UiButton.Style.NORMAL, () -> {
+            add(new UiButton(x + w - 86, y + 2, 18, ROW_H, "✎", UiButton.Style.NORMAL, () -> {
                 editing = true;
+                arranging = false;
                 screen.relayout();
             }).tooltip("Editar categoría"));
         }
@@ -392,7 +402,7 @@ public class ProtectionsSection extends Section {
 
     /** "Todas", the player's categories and "+", wrapping onto more rows; returns the bottom. */
     private int drawChips(DrawContext c, int mouseX, int mouseY) {
-        int right = x + w - 156;
+        int right = x + w - (category() != null ? 202 : 180);
         int cx = x;
         int cy = y + 2;
         List<Integer> wanted = new ArrayList<>();
@@ -542,21 +552,20 @@ public class ProtectionsSection extends Section {
                 cardEntries.add(e);
                 if (hover && !editing) {
                     int mx = cx + cw - 16;
-                    if (aliasById && e.owner()) {
-                        drawMini(c, mx, cy + CARD_H - 16, "✎", mouseX, mouseY);
-                        minis.add(new int[]{mx, cy + CARD_H - 16, 13, 13, 1, idx});
-                        mx -= 16;
+                    if (arranging && aliasById && e.owner()) {
+                        drawMini(c, mx, cy + 4, "✎", mouseX, mouseY);
+                        minis.add(new int[]{mx, cy + 4, 13, 13, 1, idx});
                     }
-                    if (infoById) {
-                        drawMini(c, mx, cy + CARD_H - 16, "i", mouseX, mouseY);
-                        minis.add(new int[]{mx, cy + CARD_H - 16, 13, 13, 0, idx});
+                    if (!arranging && infoById) {
+                        drawMini(c, mx, cy + 4, "i", mouseX, mouseY);
+                        minis.add(new int[]{mx, cy + 4, 13, 13, 0, idx});
                     }
                 }
             }
             cy += CARD_H + GAP;
         }
-        if (hc != null && !editing && dragId == null) {
-            String hint = "Clic derecho y arrastra para ordenar";
+        if (arranging && !editing && dragId == null) {
+            String hint = "Clic en el ícono para cambiarlo" + (hc != null ? " \u00b7 arrastra para ordenar" : "");
             c.drawText(tr, hint, x, y + h - 9, Theme.FAINT, false);
         }
         if (dragMoved && dragId != null) {
@@ -589,10 +598,10 @@ public class ProtectionsSection extends Section {
         return -1;
     }
 
-    /** Icon (clickable to change it), alias or id, coordinates and size. */
+    /** Icon (with "Editar" on, a click changes it), alias or id, coordinates and size. */
     private void drawCard(DrawContext c, Protections.Entry e, int cx, int cy, int cw, boolean hover, boolean picked,
                           int mouseX, int mouseY) {
-        boolean onIcon = !editing && mouseX >= cx + 3 && mouseX < cx + 23 && mouseY >= cy + 3 && mouseY < cy + 23;
+        boolean onIcon = arranging && !editing && mouseX >= cx + 3 && mouseX < cx + 23 && mouseY >= cy + 3 && mouseY < cy + 23;
         if (onIcon) {
             Theme.box(c, cx + 3, cy + 3, 20, 20, 3, Theme.SELECT, Theme.withAlpha(Theme.ACCENT, 0xC0));
         }
@@ -775,18 +784,18 @@ public class ProtectionsSection extends Section {
                 ModConfig.save();
                 return true;
             }
-            if (button == 0 && mx >= r[0] + 3 && mx < r[0] + 23 && my >= r[1] + 3 && my < r[1] + 23) {
+            if (arranging && button == 0 && mx >= r[0] + 3 && mx < r[0] + 23 && my >= r[1] + 3 && my < r[1] + 23) {
                 String label = alias(e.id()).isEmpty() ? e.id() : alias(e.id());
                 mc.setScreen(new IconPickerScreen(mc.currentScreen, iconKey(e.id()), label));
                 return true;
             }
-            if (button == 0) {
+            if (button == 0 && !arranging) {
                 if (has("tp")) {
                     teleport(e.id());
                 }
                 return true;
             }
-            if (button == 1 && hc != null && !editing) {
+            if (arranging && button == 0 && hc != null && !editing) {
                 dragId = e.id();
                 dragX = mx;
                 dragY = my;

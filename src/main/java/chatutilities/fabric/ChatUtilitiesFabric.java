@@ -164,7 +164,11 @@ public class ChatUtilitiesFabric implements ClientModInitializer {
         // Legendary cards go last, after the other mods' HUD overlays (Jade's block tooltip sits at the top).
         net.minecraft.util.Identifier late = net.minecraft.util.Identifier.of("chatutilitiesdiosesmon", "late");
         HudRenderCallback.EVENT.addPhaseOrdering(net.fabricmc.fabric.api.event.Event.DEFAULT_PHASE, late);
-        HudRenderCallback.EVENT.register(late, (context, tickCounter) -> safe(() -> HudOverlay.renderLegends(context)));
+        HudRenderCallback.EVENT.register(late, (context, tickCounter) -> {
+            long t0 = chatutilities.core.Perf.start();
+            safe(() -> HudOverlay.renderLegends(context));
+            chatutilities.core.Perf.end(chatutilities.core.Perf.Part.LEGENDS, t0);
+        });
         LOG.info("ChatUtilitiesDiosesMon cargado.");
     }
 

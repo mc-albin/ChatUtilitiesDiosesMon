@@ -12,7 +12,7 @@ public final class Perf {
     private static final Logger LOG = LoggerFactory.getLogger("ChatUtilitiesDiosesMon/perf");
     private static final long PERIOD = 30_000_000_000L;
 
-    public enum Part { HUD, PARTY, PANEL, TICK }
+    public enum Part { HUD, LEGENDS, PARTY, PANEL, TICK }
 
     private static final long[] total = new long[Part.values().length];
     private static final long[] worst = new long[Part.values().length];

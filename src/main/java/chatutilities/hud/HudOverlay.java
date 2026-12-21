@@ -147,6 +147,131 @@ public final class HudOverlay {
         return w > 0 ? w : LEG_W;
     }
 
+    /** Height of the middle card (several in your world) and of the one-line row (other worlds). */
+    static final int LEG_MID_H = 24;
+    static final int LEG_ROW_H = 15;
+    private static final int LEG_GAP = 3;
+
+    /**
+     * How each legendary is drawn, in order: its height, LEG_H (card), LEG_MID_H (name, distance and
+     * time), LEG_ROW_H (one line, other worlds) or 0 when there is no room. Up to three are always
+     * cards. The ones in your world never become a line: their distance is what matters.
+     */
+    public static int[] legendLayout(int near, int total, int room) {
+        int[] out = new int[total];
+        if (total <= 3 && total * (LEG_H + LEG_GAP) <= room) {
+            java.util.Arrays.fill(out, LEG_H);
+            return out;
+        }
+        int far = total - near;
+        // Big cards for the nearest ones as long as everything still fits.
+        int need = near * (LEG_MID_H + LEG_GAP) + far * (LEG_ROW_H + LEG_GAP);
+        int big = Math.max(0, Math.min(near, (room - need) / (LEG_H - LEG_MID_H)));
+        int used = 0;
+        for (int i = 0; i < total; i++) {
+            int h = i < big ? LEG_H : i < near ? LEG_MID_H : LEG_ROW_H;
+            if (used + h > room) {
+                break;
+            }
+            out[i] = h;
+            used += h + LEG_GAP;
+        }
+        return out;
+    }
+
+    private static void drawLegendList(DrawContext c, TextRenderer tr, int[] r, int sh, float s,
+                                       List<chatutilities.core.legend.Legends.Entry> list, long now) {
+        if (list.isEmpty()) {
+            return;
+        }
+        int near = 0;
+        for (var e : list) {
+            if (e.near()) {
+                near++;
+            }
+        }
+        boolean up = r[1] > sh / 2;
+        int room = Math.round((up ? r[1] + r[3] - 4 : sh - 4 - r[1]) / s);
+        int[] hs = legendLayout(near, list.size(), room);
+        int off = 0;
+        for (int i = 0; i < hs.length; i++) {
+            var e = list.get(i);
+            e.shown = hs[i] > 0;
+            if (!e.shown) {
+                continue;
+            }
+            float alpha = Math.min(1f, (now - e.at) / 250f);
+            if (e.end != chatutilities.core.legend.Legends.End.NONE) {
+                alpha = Math.min(alpha, Math.min(1f, (chatutilities.core.legend.Legends.RESULT_MS - (now - e.endAt)) / 500f));
+            } else if (e.leftMs(now) < 500L) {
+                alpha = Math.min(alpha, e.leftMs(now) / 500f);
+            }
+            alpha = Math.max(0f, alpha);
+            int y = up ? r[1] + r[3] - Math.round((off + hs[i]) * s) : r[1] + Math.round(off * s);
+            if (hs[i] == LEG_H) {
+                drawLegendCard(c, tr, r[0], y, s, e, now, alpha);
+            } else {
+                drawLegendRow(c, tr, r[0], y, s, e, now, alpha, hs[i]);
+            }
+            off += hs[i] + LEG_GAP;
+        }
+    }
+
+    /** A legendary in little room: with its distance big when it is in your world, or in one line. */
+    private static void drawLegendRow(DrawContext c, TextRenderer tr, int x, int y, float s,
+                                      chatutilities.core.legend.Legends.Entry e, long now, float alpha, int h) {
+        int a = (int) (alpha * 255);
+        if (a < 30) {
+            return;
+        }
+        boolean xmas = chatutilities.ui.Xmas.on();
+        int w = legBase();
+        int type = typeColor(e.pokemon);
+        var m = c.getMatrices();
+        m.push();
+        m.translate(x, y, 0);
+        m.scale(s, s, 1f);
+        boolean mid = h == LEG_MID_H;
+        Theme.batch(c, () -> {
+            Theme.box(c, 0, 0, w, h, 4, Theme.withAlpha(xmas ? 0xFF0E2A1D : 0xFF15101F, (int) (a * (mid ? 0.93f : 0.8f))),
+                    Theme.withAlpha(type, (int) (a * (mid ? 0.85f : 0.45f))));
+            c.fill(1, 3, 3, h - 3, Theme.withAlpha(type, a));
+        });
+        m.push();
+        float is = mid ? 1.15f : 0.8f;
+        m.translate(5, (h - 16 * is) / 2f, 0);
+        m.scale(is, is, 1f);
+        c.drawItem(pokemonIcon(e.pokemon), 0, 0);
+        m.pop();
+        boolean running = e.end == chatutilities.core.legend.Legends.End.NONE;
+        long left = e.leftMs(now);
+        String time = running ? chatutilities.core.breeding.Breeding.format(left / 1000) : "";
+        int tcol = Theme.withAlpha(left < 60_000L ? 0xFFFF6B6B : 0xFFFFC94C, a);
+        int soft = Theme.withAlpha(xmas ? 0xFF9FD3B4 : 0xFFB9A9D6, a);
+        int tx = mid ? 27 : 21;
+        if (!running) {
+            String t = e.pokemon + ": " + e.result(now);
+            c.drawText(tr, tr.trimToWidth(t, w - tx - 5), tx, (h - 8) / 2, soft, false);
+        } else if (mid && e.near()) {
+            int dw = Math.round(tr.getWidth(e.distance) * 1.5f);
+            c.drawText(tr, tr.trimToWidth(e.pokemon, w - tx - dw - 10), tx, 3, Theme.withAlpha(0xFFFFFFFF, a), true);
+            c.drawText(tr, time, tx, 13, tcol, false);
+            m.push();
+            m.translate(w - dw - 5, 7, 0);
+            m.scale(1.5f, 1.5f, 1f);
+            c.drawText(tr, e.distance, 0, 0, Theme.withAlpha(0xFFFFFFFF, a), true);
+            m.pop();
+        } else {
+            int tw = tr.getWidth(time);
+            String name = tr.trimToWidth(e.pokemon, w - tx - tw - 10);
+            c.drawText(tr, name, tx, (h - 8) / 2, Theme.withAlpha(0xFFFFFFFF, a), false);
+            int bx = tx + tr.getWidth(name) + 6;
+            c.drawText(tr, tr.trimToWidth(e.biome, Math.max(0, w - bx - tw - 9)), bx, (h - 8) / 2, soft, false);
+            c.drawText(tr, time, w - tw - 5, (h - 8) / 2, tcol, false);
+        }
+        m.pop();
+    }
+
     /**
      * Legendary card: the Pokémon, its name and a "Legendario" pill, then the time left (from the
      * server's 10 minutes) with a bar that empties, or how it ended.
@@ -161,8 +286,8 @@ public final class HudOverlay {
         int top = 42 + tr.getWidth(e.pokemon) + 8 + tag + 8;
         int bottom;
         if (e.end == chatutilities.core.legend.Legends.End.NONE) {
-            bottom = 42 + tr.getWidth("Quedan 00:00") + 6 + tr.getWidth(e.biome) + 8
-                    + (e.distance == null || e.distance.isEmpty() ? 0 : tr.getWidth(e.distance) + 6);
+            bottom = e.near() ? 42 + Math.max(tr.getWidth(e.biome), tr.getWidth(e.distance) * 3 / 2 + 8 + tr.getWidth("00:00")) + 8
+                    : 42 + tr.getWidth("Quedan 00:00") + 6 + tr.getWidth(e.biome) + 8;
         } else {
             bottom = 42 + tr.getWidth(e.result(now)) + 8;
         }
@@ -240,18 +365,25 @@ public final class HudOverlay {
                 c.fill(gx + 2, 15, gx + tw, 16, Theme.withAlpha(0xFFB8860B, a));
             });
             c.drawText(tr, tag, gx + 6, 6, Theme.withAlpha(0xFF3A2400, a), false);
-            if (running) {
+            if (running && e.near()) {
+                // In your world: the distance is what the hunter looks at, so it is the biggest text.
+                String time = chatutilities.core.breeding.Breeding.format(left / 1000);
+                m.push();
+                m.translate(tx, 16, 0);
+                m.scale(1.5f, 1.5f, 1f);
+                c.drawText(tr, e.distance, 0, 0, Theme.withAlpha(0xFFFFFFFF, a), true);
+                m.pop();
+                int qx = tx + Math.round(tr.getWidth(e.distance) * 1.5f) + 8;
+                c.drawText(tr, time, qx, 19, Theme.withAlpha(left < 60_000L ? 0xFFFF6B6B : gold, a), true);
+                c.drawText(tr, tr.trimToWidth(e.biome, Math.max(0, w - 8 - tx)), tx, 29,
+                        Theme.withAlpha(xmas ? 0xFF9FD3B4 : 0xFFB9A9D6, a), false);
+            } else if (running) {
                 String time = chatutilities.core.breeding.Breeding.format(left / 1000);
                 int tcol = left < 60_000L ? 0xFFFF6B6B : gold;
                 c.drawText(tr, "Quedan ", tx, 17, Theme.withAlpha(0xFFCFE3D6, a), false);
                 int qx = tx + tr.getWidth("Quedan ");
                 c.drawText(tr, time, qx, 17, Theme.withAlpha(tcol, a), true);
                 int bx = qx + tr.getWidth(time) + 6;
-                if (e.distance != null && !e.distance.isEmpty()) {
-                    // In its world: how far it is, from the server's bar.
-                    c.drawText(tr, e.distance, bx, 17, Theme.withAlpha(0xFFFFFFFF, a), false);
-                    bx += tr.getWidth(e.distance) + 6;
-                }
                 c.drawText(tr, tr.trimToWidth(e.biome, Math.max(0, w - 8 - bx)), bx, 17, Theme.withAlpha(xmas ? 0xFF9FD3B4 : 0xFFB9A9D6, a), false);
             } else {
                 int col = switch (e.end) {
@@ -486,6 +618,8 @@ public final class HudOverlay {
     public static void renderLegends(DrawContext c) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.options.hudHidden || mc.currentScreen != null) {
+            // No cards now: the server's own bars must be seen.
+            chatutilities.core.legend.Legends.noneShown();
             return;
         }
         ModConfig cfg = ModConfig.get();
@@ -495,26 +629,14 @@ public final class HudOverlay {
         var lm = c.getMatrices();
         lm.push();
         lm.translate(0, 0, 1000);
-        // Legendary spawn: stays a little longer than the other notices.
-        // Legendary cards: one per legendary on the map, stacked; they stay the whole 10 minutes.
-        if (cfg.legendNotice) {
-            int[] r = legendRect(sw, sh);
-            int step = Math.round((LEG_H + 4) * cfg.legScale);
-            boolean up = r[1] > sh / 2;
-            int i = 0;
-            for (chatutilities.core.legend.Legends.Entry e : chatutilities.core.legend.Legends.cards(now)) {
-                long age = now - e.at;
-                float alpha = Math.min(1f, age / 250f);
-                if (e.end != chatutilities.core.legend.Legends.End.NONE) {
-                    alpha = Math.min(alpha, Math.min(1f, (chatutilities.core.legend.Legends.RESULT_MS - (now - e.endAt)) / 500f));
-                } else if (e.leftMs(now) < 500L) {
-                    alpha = Math.min(alpha, e.leftMs(now) / 500f);
-                }
-                drawLegendCard(c, mc.textRenderer, r[0], r[1] + (up ? -i : i) * step, cfg.legScale, e, now, Math.max(0f, alpha));
-                i++;
+        var cards = chatutilities.core.legend.Legends.cards(now);
+        if (cfg.legendNotice && !chatutilities.core.info.Place.quiet()) {
+            drawLegendList(c, mc.textRenderer, legendRect(sw, sh), sh, cfg.legScale, cards, now);
+        } else {
+            for (var e : cards) {
+                e.shown = false;
             }
         }
-
         lm.pop();
     }
 
@@ -539,6 +661,10 @@ public final class HudOverlay {
         renderQuick(c);
         renderWelcome(c, mc.textRenderer);
         renderUpdateNotice(c, mc.textRenderer);
+        if (chatutilities.core.info.Place.quiet()) {
+            // In the server's lobby: no notices (everything is still kept in the panel).
+            return;
+        }
         long now = System.currentTimeMillis();
         long window = cfg.notificationSeconds * 1000L;
         String hint = panelKey == null ? "" : "Pulsa " + panelKey.getBoundKeyLocalizedText().getString() + " para responder";
@@ -988,13 +1114,27 @@ public final class HudOverlay {
         int h = 22;
         int x = (c.getScaledWindowWidth() - w) / 2;
         int y = 22 - Math.round((1f - in) * 10f) - Math.round((1f - out) * 6f);
-        int accent = q.kind() == ChatUtilitiesCore.QuickKind.AFK_ON ? Theme.WARN : Theme.SUCCESS;
+        int accent = switch (q.kind()) {
+            case AFK_ON, WAIT -> Theme.WARN;
+            case NO -> Theme.DANGER;
+            default -> Theme.SUCCESS;
+        };
         Theme.round(c, x + 1, y + 2, w, h, h / 2, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, x, y, w, h, h / 2, Theme.withAlpha(Theme.BASE, (int) (a * 0.9f)), Theme.withAlpha(accent, (int) (a * 0.6f)));
         if (alpha > 0.4f) {
-            c.drawItem(q.kind() == ChatUtilitiesCore.QuickKind.HATCH ? chatutilities.ui.Icons.eggReady()
-                    : q.kind() == ChatUtilitiesCore.QuickKind.INFO ? new ItemStack(Items.BOOK)
-                    : new ItemStack(q.kind() == ChatUtilitiesCore.QuickKind.FEED ? Items.COOKED_BEEF : Items.RED_BED), x + 7, y + 3);
+            c.drawItem(switch (q.kind()) {
+                case HATCH -> chatutilities.ui.Icons.eggReady();
+                case INFO -> new ItemStack(Items.BOOK);
+                case FEED -> new ItemStack(Items.COOKED_BEEF);
+                case PAID -> new ItemStack(Items.GOLD_INGOT);
+                case HEAL -> new ItemStack(Items.GOLDEN_APPLE);
+                case TEAM -> chatutilities.core.pokemon.PokeReader.item("cobblemon:poke_ball");
+                case REPAIR -> new ItemStack(Items.ANVIL);
+                case WAIT -> new ItemStack(Items.CLOCK);
+                case NIGHT -> new ItemStack(Items.ENDER_EYE);
+                case NO -> new ItemStack(Items.BARRIER);
+                default -> new ItemStack(Items.RED_BED);
+            }, x + 7, y + 3);
         }
         if (a >= 30) {
             c.drawText(tr, q.text(), x + 27, y + 7, Theme.withAlpha(Theme.TEXT, a), false);

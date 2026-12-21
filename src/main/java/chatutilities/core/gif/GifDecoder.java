@@ -31,8 +31,33 @@ public final class GifDecoder {
 
     /** Decodes a GIF, or returns null when it is not a valid GIF within the limits. */
     public static Frames decode(byte[] data, int maxSide) {
+        return decode(data, maxSide, MAX_FRAMES);
+    }
+
+    /** The first picture only: quick, for thumbnails and to show something before the rest is ready. */
+    public static Frames first(byte[] data, int maxSide) {
+        return decode(data, maxSide, 1);
+    }
+
+    /** Width and height the header says, or null when it is not a GIF within the limits. */
+    public static int[] size(byte[] head) {
+        if (!GifFetcher.looksLikeGif(head) || head.length < 10) {
+            return null;
+        }
+        int w = head[6] & 0xFF | (head[7] & 0xFF) << 8;
+        int h = head[8] & 0xFF | (head[9] & 0xFF) << 8;
+        return w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE ? null : new int[]{w, h};
+    }
+
+    /** Size of a picture of w x h once its longest side is at most {@code maxSide}. */
+    public static int[] fit(int w, int h, int maxSide) {
+        float scale = Math.min(1f, (float) maxSide / Math.max(w, h));
+        return new int[]{Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))};
+    }
+
+    private static Frames decode(byte[] data, int maxSide, int maxFrames) {
         try {
-            return new Reader(data).read(Math.max(16, maxSide));
+            return new Reader(data).read(Math.max(16, maxSide), maxFrames);
         } catch (RuntimeException e) {
             // Any malformed file ends here (bad index, truncated data...).
             return null;
@@ -104,7 +129,7 @@ public final class GifDecoder {
             return out;
         }
 
-        Frames read(int maxSide) {
+        Frames read(int maxSide, int maxFrames) {
             if (d.length < 13 || d[0] != 'G' || d[1] != 'I' || d[2] != 'F' || d[3] != '8'
                     || d[4] != '7' && d[4] != '9' || d[5] != 'a') {
                 return null;
@@ -120,9 +145,9 @@ public final class GifDecoder {
             }
             int[] global = (packed & 0x80) != 0 ? palette(2 << (packed & 7)) : null;
             // Each frame is scaled down as soon as it is drawn, so only small copies are kept.
-            float scale = Math.min(1f, (float) maxSide / Math.max(w, h));
-            int tw = Math.max(1, Math.round(w * scale));
-            int th = Math.max(1, Math.round(h * scale));
+            int[] fit = fit(w, h, maxSide);
+            int tw = fit[0];
+            int th = fit[1];
             int[] canvas = new int[w * h];
             int[] saved = null;
             List<int[]> frames = new ArrayList<>();
@@ -135,7 +160,7 @@ public final class GifDecoder {
             int[] prevRect = null;
             long work = 0;
             loop:
-            while (p < d.length && frames.size() < MAX_FRAMES) {
+            while (p < d.length && frames.size() < maxFrames) {
                 int b = u8();
                 switch (b) {
                     case 0x21 -> {

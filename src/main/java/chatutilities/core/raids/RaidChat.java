@@ -147,10 +147,24 @@ public final class RaidChat {
         return new Info(kind, n, pokemon, new ArrayList<>(types));
     }
 
+    /** Answers already worked out: the Comercio tab asks for the whole history with every new message. */
+    private static final java.util.Map<String, Boolean> TRADES = new java.util.LinkedHashMap<>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> e) {
+            return size() > 4000;
+        }
+    };
+
     public static boolean isTrade(String body) {
         if (body == null || body.isBlank()) {
             return false;
         }
+        synchronized (TRADES) {
+            return TRADES.computeIfAbsent(body, RaidChat::readTrade);
+        }
+    }
+
+    private static boolean readTrade(String body) {
         String text = plain(body).strip();
         return TRADE.matcher(text).find() && !TRADE_QUESTION.matcher(text).matches();
     }

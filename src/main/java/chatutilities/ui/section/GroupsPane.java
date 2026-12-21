@@ -62,7 +62,24 @@ final class GroupsPane {
     private boolean focusPending;
     /** Message being answered in the open group, or null. */
     private ChatEntry replyTo;
-    private static final int REPLY_H = 14;
+    /** Lines of the quote in the reply bar, for the width {@link #replyW}. */
+    private java.util.List<net.minecraft.text.OrderedText> replyLines = java.util.List.of();
+    private ChatEntry replyLinesOf;
+    private int replyW = -1;
+
+    /** Height of the reply bar: the name line plus the whole quote. */
+    private int replyH(net.minecraft.client.font.TextRenderer tr, int rw) {
+        if (replyTo == null) {
+            return 0;
+        }
+        if (replyLinesOf != replyTo || replyW != rw) {
+            replyLinesOf = replyTo;
+            replyW = rw;
+            replyLines = chatutilities.core.chat.Replies.wrap(tr,
+                    net.minecraft.text.Text.literal(chatutilities.core.chat.Replies.preview(replyTo.body(), 1000)), rw - 24);
+        }
+        return 13 + replyLines.size() * 9;
+    }
     private long seenVersion = -1;
     /** Friend rows of the create / invite forms: y and name. */
     private final List<Object[]> friendRows = new ArrayList<>();
@@ -187,14 +204,15 @@ final class GroupsPane {
                 owner.screen.relayout();
             }));
         } else if (g.mine()) {
+            // Left of Borrar: at the same place Borrar covered it.
             owner.add(new UiButton(bx - 18, y, 14, 14, "✎", UiButton.Style.NORMAL, () -> {
                 renaming = true;
                 renameDraft = g.name();
                 owner.screen.relayout();
             })).tooltip("Cambiar el nombre del grupo");
-            bx -= 18;
             owner.add(new UiButton(bx, y, 48, 14, "Borrar", UiButton.Style.DANGER, () -> confirmDelete(g)))
                     .tooltip("Borrar el grupo para todos");
+            bx -= 18;
             if (g.members().size() < Groups.MAX_MEMBERS) {
                 bx -= 52;
                 owner.add(new UiButton(bx, y, 48, 14, "Invitar", UiButton.Style.ACCENT, () -> {
@@ -209,7 +227,7 @@ final class GroupsPane {
                 owner.status("Saliste del grupo «" + g.name() + "».", Theme.MUTED);
             })).tooltip("Salir del grupo");
         }
-        int bar = replyTo != null ? REPLY_H + 4 : 0;
+        int bar = replyTo != null ? replyH(tr, rw) + 4 : 0;
         list.setBounds(rx, y + HEAD_H + 4, rw, h - HEAD_H - 4 - INPUT_H - 6 - bar);
         int share = (INPUT_H + 4) * 2;
         int em = INPUT_H + 4;
@@ -429,13 +447,17 @@ final class GroupsPane {
                 }
                 if (replyTo != null) {
                     // Bar over the message box: who is being answered, and ✕ to stop.
-                    int by = y + h - INPUT_H - 4 - REPLY_H;
-                    Theme.round(c, rx, by, rw, REPLY_H, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xC0));
-                    c.fill(rx, by + 2, rx + 2, by + REPLY_H - 2, Theme.ACCENT);
-                    String q = tr.trimToWidth("Respondiendo a " + replyTo.sender() + ": "
-                            + chatutilities.core.chat.Replies.preview(replyTo.body(), 80), rw - 24);
-                    c.drawText(tr, q, rx + 6, by + 3, Theme.MUTED, false);
-                    boolean xh = mouseX >= rx + rw - 14 && mouseX < rx + rw && mouseY >= by && mouseY < by + REPLY_H;
+                    int rh = replyH(tr, rw);
+                    int by = y + h - INPUT_H - 4 - rh;
+                    Theme.round(c, rx, by, rw, rh, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xC0));
+                    c.fill(rx, by + 2, rx + 2, by + rh - 2, Theme.ACCENT);
+                    c.drawText(tr, tr.trimToWidth("Respondiendo a " + replyTo.sender(), rw - 24), rx + 6, by + 3, Theme.ACCENT, false);
+                    int ql = by + 12;
+                    for (net.minecraft.text.OrderedText l : replyLines) {
+                        c.drawText(tr, l, rx + 6, ql, Theme.MUTED, false);
+                        ql += 9;
+                    }
+                    boolean xh = mouseX >= rx + rw - 14 && mouseX < rx + rw && mouseY >= by && mouseY < by + rh;
                     c.drawText(tr, "✕", rx + rw - 11, by + 3, xh ? Theme.DANGER : Theme.FAINT, false);
                 }
                 list.setEmptyText("Escribe el primer mensaje del grupo.");
@@ -730,8 +752,9 @@ final class GroupsPane {
             }
         }
         if (replyTo != null && button == 0) {
-            int by = y + h - INPUT_H - 4 - REPLY_H;
-            if (mx >= rx + rw - 14 && mx < rx + rw && my >= by && my < by + REPLY_H) {
+            int rh = replyH(net.minecraft.client.MinecraftClient.getInstance().textRenderer, rw);
+            int by = y + h - INPUT_H - 4 - rh;
+            if (mx >= rx + rw - 14 && mx < rx + rw && my >= by && my < by + rh) {
                 replyTo = null;
                 owner.screen.relayout();
                 return true;
@@ -739,6 +762,13 @@ final class GroupsPane {
         }
         if (list.clickJump(mx, my)) {
             return true;
+        }
+        if (button == 0) {
+            String keep = list.saveAt(mx, my);
+            if (keep != null) {
+                owner.status(chatutilities.core.gif.GifSaved.toggleFavourite(keep) ? "GIF guardado en Favoritos." : "GIF quitado de Favoritos.", Theme.MUTED);
+                return true;
+            }
         }
         if (button == 0) {
             ChatEntry r = list.replyAt(mx, my);
@@ -779,6 +809,19 @@ final class GroupsPane {
                 }
             }
         }
+        if (button == 0) {
+            // Double click on a message answers it, like in the other chats.
+            ChatEntry e = list.entryAt(mx, my);
+            long now = System.currentTimeMillis();
+            if (e != null && e == lastClicked && now - lastClickAt < 350L && chatutilities.core.chat.Replies.canReply(e)) {
+                lastClicked = null;
+                replyTo = e;
+                owner.screen.relayout();
+                return true;
+            }
+            lastClicked = e;
+            lastClickAt = now;
+        }
         if (button == 1) {
             ChatEntry e = list.nameAt(mx, my);
             if (e != null && !e.fromMe()) {
@@ -793,6 +836,9 @@ final class GroupsPane {
         }
         return false;
     }
+
+    private ChatEntry lastClicked;
+    private long lastClickAt;
 
     private void saveName(Groups.Group g) {
         String n = renameDraft.strip();

@@ -26,8 +26,8 @@ public final class LegendBar {
     private static long lastAt;
     /** Bar shapes already written to the log once (digits replaced by #), to check new formats. */
     private static final Set<String> logged = new HashSet<>();
-    /** Legendaries whose bar was seen, by name, with when it was last seen. */
-    private static final java.util.Map<String, Long> seen = new java.util.HashMap<>();
+    /** Bars of legendaries, with when each was last seen. */
+    private static final java.util.Map<java.util.UUID, Long> seen = new java.util.HashMap<>();
     private static Object seenWorld;
     /** Seconds without its bar before the card ends. */
     private static final long GONE_MS = 4_000L;
@@ -37,6 +37,14 @@ public final class LegendBar {
 
     /** What a legendary bar says: the species, the time left and the distance ("" when absent). */
     record Read(String name, long leftMs, String distance) {
+        /** The distance in metres, or -1 without one. */
+        double metres() {
+            if (distance.isEmpty()) {
+                return -1;
+            }
+            double n = Double.parseDouble(distance.substring(0, distance.indexOf(' ')).replace(',', '.'));
+            return distance.endsWith("km") ? n * 1000 : n;
+        }
     }
 
     /** Reads a bar text, or null when it is not a legendary's countdown. */
@@ -85,8 +93,10 @@ public final class LegendBar {
             // Another world or server: its bars are not the old ones, so nothing ended.
             seenWorld = mc.world;
             seen.clear();
+            Legends.forgetBars();
         }
-        Set<String> now1 = new HashSet<>();
+        Legends.tick(now);
+        Set<java.util.UUID> now1 = new HashSet<>();
         for (ClientBossBar bar : ((BossBarHudAccessor) mc.inGameHud.getBossBarHud()).chatutilities$bars().values()) {
             String text = bar.getName().getString();
             Read r = read(text, LegendBar::knownSpecies);
@@ -96,9 +106,9 @@ public final class LegendBar {
             if (logged.add(text.replaceAll("\\d", "#"))) {
                 LOG.info("Legendario en bossbar: {}", text);
             }
-            now1.add(r.name());
-            seen.put(r.name(), now);
-            Legends.onBossbar(r.name(), r.leftMs(), r.distance(), now);
+            now1.add(bar.getUuid());
+            seen.put(bar.getUuid(), now);
+            Legends.onBossbar(bar.getUuid(), r.name(), r.leftMs(), r.distance(), r.metres(), now);
         }
         var it = seen.entrySet().iterator();
         while (it.hasNext()) {
@@ -110,9 +120,6 @@ public final class LegendBar {
         }
     }
 
-    /** Bar text already checked, and whether it is a legendary's countdown (the text changes every second). */
-    private static String lastText = "";
-    private static boolean lastLegend;
     private static final java.util.Map<String, Boolean> names = new java.util.HashMap<>();
 
     private static boolean hiddenLogged;
@@ -125,22 +132,18 @@ public final class LegendBar {
         }
     }
 
-    /** The server's bar is hidden when the mod's legendary card is on (it shows the same time). */
+    /** Legendary cards are on and take the place of the server's bars. */
     public static boolean hideServerBar() {
         var cfg = chatutilities.core.config.ModConfig.get();
         return cfg.legendNotice && cfg.hideLegendBar;
     }
 
-    /** True for a legendary's countdown bar ("Zapdos | 04:40" with a real species name). */
-    public static boolean isLegend(ClientBossBar bar) {
-        String text = bar.getName().getString();
-        if (text.equals(lastText)) {
-            return lastLegend;
-        }
-        boolean legend = read(text, LegendBar::knownSpecies) != null;
-        lastText = text;
-        lastLegend = legend;
-        return legend;
+    /**
+     * True when this bar is a legendary's and the mod already shows it: only then it is hidden. One
+     * that does not fit on screen keeps its bar. Called every frame, so it only looks a map up.
+     */
+    public static boolean replaced(ClientBossBar bar) {
+        return Boolean.TRUE.equals(Legends.cardShown(bar.getUuid()));
     }
 
     private static boolean knownSpecies(String name) {

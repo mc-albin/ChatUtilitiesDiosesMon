@@ -23,8 +23,16 @@ public final class GifFetcher {
 
     /** Why a download failed, shown to the player in plain words. */
     public static final class Failure extends Exception {
+        /** True when asking again later may work (the connection failed, not the GIF). */
+        public final boolean again;
+
         public Failure(String message) {
+            this(message, false);
+        }
+
+        public Failure(String message, boolean again) {
             super(message);
+            this.again = again;
         }
     }
 
@@ -59,7 +67,7 @@ public final class GifFetcher {
                         .GET().build();
                 r = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
             } catch (IOException e) {
-                throw new Failure("No se pudo descargar");
+                throw new Failure("No se pudo descargar", true);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new Failure("Cancelado");
@@ -90,7 +98,7 @@ public final class GifFetcher {
             }
             if (code != 200) {
                 close(r);
-                throw new Failure(code == 404 ? "El GIF ya no existe" : "No se pudo descargar");
+                throw new Failure(code == 404 || code == 410 ? "El GIF ya no existe" : "No se pudo descargar", code == 429 || code >= 500);
             }
             OptionalLong len = r.headers().firstValueAsLong("content-length");
             if (len.isPresent() && len.getAsLong() > MAX_BYTES) {
@@ -133,7 +141,7 @@ public final class GifFetcher {
             }
             return all;
         } catch (IOException e) {
-            throw new Failure("No se pudo descargar");
+            throw new Failure("No se pudo descargar", true);
         }
     }
 

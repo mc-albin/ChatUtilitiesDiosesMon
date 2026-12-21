@@ -103,7 +103,18 @@ public class MessageListView {
         this.emptyText = text == null ? "" : text;
     }
 
+    /**
+     * Lines of each plain message, kept while the width and colours are the same: with a new message
+     * only that one is cut into lines, not the whole history (up to 2000, which took over 20 ms).
+     */
+    private record Wrapped(List<OrderedText> lines, int[] name, int[] mark) {
+    }
+
+    private final java.util.Map<ChatEntry, Wrapped> wrapped = new java.util.IdentityHashMap<>();
+    private long wrappedLook;
+
     public void invalidate() {
+        wrapped.clear();
         cacheKey = Long.MIN_VALUE;
     }
 
@@ -153,6 +164,23 @@ public class MessageListView {
         }
     }
 
+    private final List<int[]> saveRects = new ArrayList<>();
+    private final List<String> saveUrls = new ArrayList<>();
+
+    /** Click on the bookmark beside a GIF: its link, or null. */
+    public String saveAt(double mx, double my) {
+        mx = lx(mx);
+        my = ly(my);
+        for (int i = 0; i < saveRects.size(); i++) {
+            int[] r = saveRects.get(i);
+            if (mx >= r[0] && mx < r[0] + BubbleListView.SAVE && my >= r[1] && my < r[1] + BubbleListView.SAVE
+                    && my >= y && my < y + h) {
+                return saveUrls.get(i);
+            }
+        }
+        return null;
+    }
+
     private void renderInner(DrawContext c, TextRenderer tr, long key, List<ChatEntry> entries, int mouseX, int mouseY) {
         // Borderless: the panel background is the only surface.
         int textWidth = w - 12;
@@ -170,20 +198,29 @@ public class MessageListView {
             nameSpans.clear();
             quoteLines.clear();
             cardRows.clear();
+            long look = (textWidth * 31L + Theme.ACCENT) * 31L + Theme.TEXT;
+            if (marked != null) {
+                look = look * 31L + chatutilities.core.friends.ModPresence.version();
+            }
+            if (look != wrappedLook || wrapped.size() > entries.size() + 400) {
+                wrappedLook = look;
+                wrapped.clear();
+            }
             for (ChatEntry e : entries) {
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
                 if (q != null) {
                     String head = "\u21a9 " + q.sender() + ": ";
-                    String body = tr.trimToWidth(chatutilities.core.chat.Replies.preview(q.body(), 120),
-                            Math.max(20, textWidth - 8 - tr.getWidth(head)));
-                    lines.add(Text.literal(head).withColor(Theme.ACCENT).append(Text.literal(body).withColor(Theme.DIM))
-                            .asOrderedText());
-                    colors.add(Theme.typeColor(e.type()));
-                    lineEntries.add(e);
-                    nameSpans.add(null);
-                    markSpans.add(null);
-                    quoteLines.add(true);
-                    cardRows.add(0);
+                    Text quote = Text.literal(head).withColor(Theme.ACCENT).append(
+                            Text.literal(chatutilities.core.chat.Replies.preview(q.body(), 1000)).withColor(Theme.DIM));
+                    for (OrderedText ql : chatutilities.core.chat.Replies.wrap(tr, quote, textWidth - 4)) {
+                        lines.add(ql);
+                        colors.add(Theme.typeColor(e.type()));
+                        lineEntries.add(e);
+                        nameSpans.add(null);
+                        markSpans.add(null);
+                        quoteLines.add(true);
+                        cardRows.add(0);
+                    }
                 }
                 boolean first = true;
                 String gif = chatutilities.core.pokemon.PokeShares.gifOf(e);
@@ -224,12 +261,20 @@ public class MessageListView {
                     }
                     continue;
                 }
-                for (OrderedText line : tr.wrapLines(formatter.apply(e), textWidth)) {
+                Wrapped wr = wrapped.get(e);
+                if (wr == null) {
+                    List<OrderedText> cut = tr.wrapLines(formatter.apply(e), textWidth);
+                    boolean mark = marked != null && marked.test(e);
+                    int[] span = cut.isEmpty() || e.fromMe() && !mark ? null : nameSpan(tr, cut.get(0), e.sender());
+                    wr = new Wrapped(cut, e.fromMe() ? null : span, mark ? span : null);
+                    wrapped.put(e, wr);
+                }
+                for (OrderedText line : wr.lines()) {
                     lines.add(line);
                     colors.add(Theme.typeColor(e.type()));
                     lineEntries.add(e);
-                    nameSpans.add(first && !e.fromMe() ? nameSpan(tr, line, e.sender()) : null);
-                    markSpans.add(first && marked != null && marked.test(e) ? nameSpan(tr, line, e.sender()) : null);
+                    nameSpans.add(first ? wr.name() : null);
+                    markSpans.add(first ? wr.mark() : null);
                     quoteLines.add(false);
                     cardRows.add(0);
                     first = false;
@@ -268,6 +313,8 @@ public class MessageListView {
         replyEntry = null;
         lastHover = hoverEntry;
         cardRects.clear();
+        saveRects.clear();
+        saveUrls.clear();
         cardEntries.clear();
         for (int i = start; i < end; i++) {
             if (hoverEntry != null && lineEntries.get(i) == hoverEntry) {
@@ -282,8 +329,14 @@ public class MessageListView {
                         int[] gs = BubbleListView.gifSize(gif);
                         int top = ly - (row - GIF_ROW - 1) * LINE + 1;
                         int gx = x + 10;
-                        int gw = Math.min(gs[0], x + w - 12 - gx);
+                        int gw = Math.min(gs[0], x + w - 12 - gx - BubbleListView.SAVE - 4);
                         BubbleListView.drawGif(c, tr, gif, gx, top, gw, gs[1], false);
+                        int sx = gx + gw + 4;
+                        int sy = top + gs[1] / 2 - BubbleListView.SAVE / 2;
+                        BubbleListView.drawSave(c, sx, sy, gif, mouseX >= sx && mouseX < sx + BubbleListView.SAVE
+                                && mouseY >= sy && mouseY < sy + BubbleListView.SAVE && in(mouseX, mouseY));
+                        saveRects.add(new int[]{sx, sy});
+                        saveUrls.add(gif);
                         cardRects.add(new int[]{gx, top, gw, gs[1]});
                         cardEntries.add(ge);
                     }
