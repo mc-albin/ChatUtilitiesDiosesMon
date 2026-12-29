@@ -16,7 +16,36 @@ import net.minecraft.util.Identifier;
 public final class Icons {
     private static ItemStack pasture;
 
+    private static final String[] REFRESH = {
+            "..####..#",
+            ".#....#.#",
+            "#......##",
+            "#....####",
+            "#........",
+            "#.......#",
+            "#.......#",
+            ".#.....#.",
+            "..#####.."};
+    /** Side of {@link #refresh}. */
+    public static final int REFRESH_SIZE = REFRESH.length;
+
     private Icons() {
+    }
+
+    /** Circular arrow drawn dot by dot: the font's own one is too small to read. */
+    public static void refresh(net.minecraft.client.gui.DrawContext c, int x, int y, int color) {
+        for (int j = 0; j < REFRESH.length; j++) {
+            String row = REFRESH[j];
+            for (int i = 0; i < row.length(); i++) {
+                int from = i;
+                while (i < row.length() && row.charAt(i) == '#') {
+                    i++;
+                }
+                if (i > from) {
+                    c.fill(x + from, y + j, x + i, y + j + 1, color);
+                }
+            }
+        }
     }
 
     private static ItemStack paper(int model) {

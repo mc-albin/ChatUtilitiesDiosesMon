@@ -19,11 +19,13 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Pictures of events, downloaded only for approved events (and, for the admin, the ones to
  * review). At most 8 MB, PNG or JPG, scaled down to 640 px on its longest side, kept for the session.
+ * The one opened in full comes in a bigger version (2560 px) that is freed when it is closed.
  */
 public final class EventImages {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("ChatUtilities-Eventos");
     private static final int MAX_BYTES = 8 << 20;
     private static final int MAX_SIDE = 640;
+    private static final int LARGE_SIDE = 2560;
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8))
             .followRedirects(HttpClient.Redirect.NORMAL).build();
 
@@ -85,67 +87,152 @@ public final class EventImages {
         return url;
     }
 
+    /** Why a picture could not be read: what the player is told, and the detail for the log. */
+    private static final class Failure extends Exception {
+        final String why;
+
+        Failure(String why, String detail) {
+            super(detail);
+            this.why = why;
+        }
+    }
+
+    private static BufferedImage download(String url) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(fetchUrl(url))).timeout(Duration.ofSeconds(15))
+                .header("User-Agent", "Mozilla/5.0 ChatUtilities")
+                .header("Accept", "image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5").GET().build();
+        HttpResponse<InputStream> res = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (res.statusCode() != 200) {
+            res.body().close();
+            boolean gone = res.statusCode() == 404 || res.statusCode() == 403 || res.statusCode() == 410;
+            boolean discord = url.contains("discordapp.");
+            throw new Failure(gone ? (discord ? "El enlace de Discord caduc\u00f3" : "La imagen ya no existe")
+                    : "No se pudo cargar la imagen", "HTTP " + res.statusCode());
+        }
+        String type = res.headers().firstValue("content-type").orElse("");
+        byte[] data;
+        try (InputStream in = res.body()) {
+            data = in.readNBytes(MAX_BYTES + 1);
+        }
+        if (data.length > MAX_BYTES) {
+            throw new Failure("La imagen pesa m\u00e1s de 8 MB", "grande");
+        }
+        BufferedImage src = javax.imageio.ImageIO.read(new ByteArrayInputStream(data));
+        if (src == null) {
+            throw new Failure(type.contains("html") ? "El enlace es una p\u00e1gina, no la imagen"
+                    : "Formato no admitido (usa PNG o JPG)", "tipo " + type);
+        }
+        return src;
+    }
+
+    private static BufferedImage fit(BufferedImage src, int side) {
+        float f = Math.min(1f, side / (float) Math.max(src.getWidth(), src.getHeight()));
+        int w = Math.max(1, Math.round(src.getWidth() * f));
+        int h = Math.max(1, Math.round(src.getHeight() * f));
+        // Halve step by step first: one big bilinear jump would look grainy.
+        BufferedImage cur = src;
+        while (cur.getWidth() / 2 >= w * 2 || cur.getHeight() / 2 >= h * 2) {
+            cur = resize(cur, Math.max(1, cur.getWidth() / 2), Math.max(1, cur.getHeight() / 2));
+        }
+        return resize(cur, w, h);
+    }
+
+    /** Copies the pixels to the game's format; slow for a big picture, so never on the game thread. */
+    private static NativeImage pixels(BufferedImage src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        NativeImage img = new NativeImage(w, h, false);
+        int[] row = new int[w];
+        for (int y = 0; y < h; y++) {
+            src.getRGB(0, y, w, 1, row, 0, w);
+            for (int x = 0; x < w; x++) {
+                int argb = row[x];
+                // NativeImage stores ABGR.
+                img.setColor(x, y, (argb & 0xFF00FF00) | ((argb >> 16) & 0xFF) | ((argb & 0xFF) << 16));
+            }
+        }
+        return img;
+    }
+
+    /** Uploads it (game thread). */
+    private static Picture register(NativeImage img) {
+        Identifier id = Identifier.of("chatutilitiesdiosesmon", "evento/" + (next++));
+        int w = img.getWidth();
+        int h = img.getHeight();
+        NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
+        MinecraftClient.getInstance().getTextureManager().registerTexture(id, tex);
+        // Smooth when drawn smaller than its size.
+        tex.setFilter(true, false);
+        return new Picture(id, w, h);
+    }
+
     private static void load(String url) {
         try {
-            HttpRequest req = HttpRequest.newBuilder(URI.create(fetchUrl(url))).timeout(Duration.ofSeconds(15))
-                    .header("User-Agent", "Mozilla/5.0 ChatUtilities")
-                    .header("Accept", "image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5").GET().build();
-            HttpResponse<InputStream> res = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (res.statusCode() != 200) {
-                res.body().close();
-                boolean gone = res.statusCode() == 404 || res.statusCode() == 403 || res.statusCode() == 410;
-                boolean discord = url.contains("discordapp.");
-                fail(url, gone ? (discord ? "El enlace de Discord caduc\u00f3" : "La imagen ya no existe") : "No se pudo cargar la imagen",
-                        "HTTP " + res.statusCode());
-                return;
-            }
-            String type = res.headers().firstValue("content-type").orElse("");
-            byte[] data;
-            try (InputStream in = res.body()) {
-                data = in.readNBytes(MAX_BYTES + 1);
-            }
-            if (data.length > MAX_BYTES) {
-                fail(url, "La imagen pesa m\u00e1s de 8 MB", "grande");
-                return;
-            }
-            BufferedImage src = javax.imageio.ImageIO.read(new ByteArrayInputStream(data));
-            if (src == null) {
-                boolean page = type.contains("html");
-                fail(url, page ? "El enlace es una p\u00e1gina, no la imagen" : "Formato no admitido (usa PNG o JPG)", "tipo " + type);
-                return;
-            }
-            float f = Math.min(1f, MAX_SIDE / (float) Math.max(src.getWidth(), src.getHeight()));
-            int w = Math.max(1, Math.round(src.getWidth() * f));
-            int h = Math.max(1, Math.round(src.getHeight() * f));
-            // Halve step by step first: one big bilinear jump would look grainy.
-            BufferedImage cur = src;
-            while (cur.getWidth() / 2 >= w * 2 || cur.getHeight() / 2 >= h * 2) {
-                cur = resize(cur, Math.max(1, cur.getWidth() / 2), Math.max(1, cur.getHeight() / 2));
-            }
-            BufferedImage scaled = resize(cur, w, h);
+            NativeImage img = pixels(fit(download(url), MAX_SIDE));
             MinecraftClient.getInstance().execute(() -> {
-                NativeImage img = new NativeImage(w, h, false);
-                for (int y = 0; y < h; y++) {
-                    for (int x = 0; x < w; x++) {
-                        int argb = scaled.getRGB(x, y);
-                        // NativeImage stores ABGR.
-                        int abgr = (argb & 0xFF00FF00) | ((argb >> 16) & 0xFF) | ((argb & 0xFF) << 16);
-                        img.setColor(x, y, abgr);
-                    }
-                }
-                Identifier id = Identifier.of("chatutilitiesdiosesmon", "evento/" + (next++));
-                NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
-                MinecraftClient.getInstance().getTextureManager().registerTexture(id, tex);
-                // Smooth when drawn smaller than its size.
-                tex.setFilter(true, false);
-                DONE.put(url, new Picture(id, w, h));
+                DONE.put(url, register(img));
                 ERROR.remove(url);
                 BUSY.remove(url);
             });
+        } catch (Failure e) {
+            fail(url, e.why, e.getMessage());
         } catch (Exception e) {
             // No picture: the card shows its icon and the reason instead.
             fail(url, "No se pudo cargar la imagen", e.getClass().getSimpleName());
         }
+    }
+
+    // ---- the one opened in full (game thread) ----
+
+    private static String largeUrl;
+    private static Picture large;
+    private static boolean largeFailed;
+
+    /** Asks for the big version of a picture; it replaces the one that was open. */
+    public static void openLarge(String url) {
+        closeLarge();
+        if (url == null || !url.startsWith("https://")) {
+            return;
+        }
+        largeUrl = url;
+        Thread t = new Thread(() -> {
+            NativeImage img;
+            try {
+                img = pixels(fit(download(url), LARGE_SIDE));
+            } catch (Exception | OutOfMemoryError e) {
+                LOG.info("Imagen de evento no cargada en grande ({}): {}", e.getMessage(), url);
+                MinecraftClient.getInstance().execute(() -> largeFailed |= url.equals(largeUrl));
+                return;
+            }
+            MinecraftClient.getInstance().execute(() -> {
+                if (url.equals(largeUrl) && large == null) {
+                    large = register(img);
+                } else {
+                    // Closed meanwhile.
+                    img.close();
+                }
+            });
+        }, "ChatUtilities-Evento");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** The big version, or null while it loads. */
+    public static Picture large(String url) {
+        return url != null && url.equals(largeUrl) ? large : null;
+    }
+
+    public static boolean largeFailed(String url) {
+        return largeFailed && url != null && url.equals(largeUrl);
+    }
+
+    public static void closeLarge() {
+        if (large != null) {
+            MinecraftClient.getInstance().getTextureManager().destroyTexture(large.id());
+        }
+        large = null;
+        largeUrl = null;
+        largeFailed = false;
     }
 
     private static BufferedImage resize(BufferedImage src, int w, int h) {

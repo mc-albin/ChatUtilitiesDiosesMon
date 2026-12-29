@@ -63,6 +63,21 @@ public final class ChatLog {
         dirty = true;
     }
 
+    /** Deletes one message from this computer's history; false when it was not there. */
+    public synchronized boolean remove(ChatEntry entry) {
+        java.util.Iterator<ChatEntry> it = entries.get(Channel.of(entry.type())).descendingIterator();
+        while (it.hasNext()) {
+            // This very message, not another one with the same text.
+            if (it.next() == entry) {
+                it.remove();
+                revision++;
+                dirty = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void append(ChatEntry entry) {
         ArrayDeque<ChatEntry> q = entries.get(Channel.of(entry.type()));
         q.addLast(entry);

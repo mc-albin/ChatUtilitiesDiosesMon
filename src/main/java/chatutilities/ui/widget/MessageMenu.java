@@ -23,11 +23,12 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
- * Right-click menu on a message: "Copiar" puts its text on the clipboard, "Reenviar" lists groups,
- * friends and connected players and sends the same message (or the same card) to the one chosen.
+ * Right-click menu on a message: answer it, copy it (the link of a GIF), keep a GIF, "Reenviar" (lists
+ * groups, friends and connected players and sends the same message or card to the one chosen) and
+ * "Borrar para mí", which takes it out of this computer's history after a second click.
  */
 public final class MessageMenu {
-    private static final int W = 120;
+    private static final int W = 124;
     private static final int ROW = 16;
     private static final int LIST_ROWS = 8;
     /** A chat command may hold 256 characters, "msg name " included. */
@@ -39,6 +40,16 @@ public final class MessageMenu {
     /** One place to forward to: a group (id >= 0) or a player. */
     private record Target(String label, String player, long group) {
     }
+
+    /** One line of the menu. */
+    private record Item(String label, boolean danger, Runnable action) {
+    }
+
+    private final List<Item> items = new ArrayList<>();
+    /** What answers and what deletes the message; null when it cannot be done here. */
+    private Runnable reply;
+    private Runnable delete;
+    private boolean sure;
 
     private ChatEntry entry;
     private int mx;
@@ -64,17 +75,66 @@ public final class MessageMenu {
     }
 
     /** Opens the menu next to the mouse, kept inside the given area. */
-    public void open(ChatEntry e, double mouseX, double mouseY, int ax, int ay, int aw, int ah) {
+    public void open(ChatEntry e, double mouseX, double mouseY, int ax, int ay, int aw, int ah, Runnable onReply,
+                     Runnable onDelete, BiConsumer<String, Integer> status) {
         if (e == null || text(e).isEmpty()) {
             return;
         }
         entry = e;
         forwarding = false;
+        reply = onReply;
+        delete = onDelete;
+        sure = false;
+        fillItems(status);
         areaX = ax;
         areaY = ay;
         areaW = aw;
         areaH = ah;
-        place(mouseX, mouseY, 2 * ROW + 8);
+        place(mouseX, mouseY, height());
+    }
+
+    private void fillItems(BiConsumer<String, Integer> status) {
+        items.clear();
+        ChatEntry e = entry;
+        String gif = PokeShares.gifOf(e);
+        if (reply != null && chatutilities.core.chat.Replies.canReply(e)) {
+            items.add(new Item("Responder", false, () -> {
+                close();
+                reply.run();
+            }));
+        }
+        items.add(new Item(gif == null ? "Copiar" : "Copiar enlace", false, () -> {
+            MinecraftClient.getInstance().keyboard.setClipboard(gif == null ? text(e) : gif);
+            status.accept("Copiado", Theme.SUCCESS);
+            close();
+        }));
+        if (gif != null) {
+            items.add(new Item(chatutilities.core.gif.GifSaved.isFavourite(gif) ? "Quitar de guardados" : "Guardar GIF", false, () -> {
+                status.accept(chatutilities.core.gif.GifSaved.toggleFavourite(gif) ? "GIF guardado en Favoritos."
+                        : "GIF quitado de Favoritos.", Theme.MUTED);
+                close();
+            }));
+        }
+        items.add(new Item("Reenviar", false, () -> {
+            forwarding = true;
+            scroll = 0;
+            query = "";
+            fillTargets();
+            filter();
+            place(mx, my, height());
+        }));
+        if (delete != null) {
+            items.add(new Item(sure ? "¿Seguro? Borrar" : "Borrar para mí", true, () -> {
+                if (!sure) {
+                    sure = true;
+                    fillItems(status);
+                    return;
+                }
+                close();
+                delete.run();
+                status.accept("Mensaje borrado solo para ti.", Theme.MUTED);
+            }));
+        }
     }
 
     private void place(double mouseX, double mouseY, int h) {
@@ -83,7 +143,7 @@ public final class MessageMenu {
     }
 
     private int height() {
-        return forwarding ? LIST_Y + LIST_ROWS * ROW + 4 : 2 * ROW + 8;
+        return forwarding ? LIST_Y + LIST_ROWS * ROW + 4 : items.size() * ROW + 8;
     }
 
     /** Clean text of a message: what is copied and what is forwarded. */
@@ -183,8 +243,9 @@ public final class MessageMenu {
         Theme.round(c, mx + 1, my + 2, W, h, Theme.R_PANEL, Theme.withAlpha(0, 0x50));
         Theme.box(c, mx, my, W, h, Theme.R_PANEL, Theme.withAlpha(Theme.BASE, 0xF4), Theme.withAlpha(Theme.ACCENT, 0xA0));
         if (!forwarding) {
-            row(c, tr, my + 4, "Copiar", mouseX, mouseY);
-            row(c, tr, my + 4 + ROW, "Reenviar", mouseX, mouseY);
+            for (int i = 0; i < items.size(); i++) {
+                row(c, tr, my + 4 + i * ROW, items.get(i), mouseX, mouseY);
+            }
         } else {
             c.drawText(tr, "Reenviar a…", mx + 6, my + 6, Theme.DIM, false);
             // Search box: type a name to filter, or any player's full name to send to them.
@@ -221,12 +282,12 @@ public final class MessageMenu {
         c.getMatrices().pop();
     }
 
-    private void row(DrawContext c, TextRenderer tr, int ry, String label, int mouseX, int mouseY) {
+    private void row(DrawContext c, TextRenderer tr, int ry, Item item, int mouseX, int mouseY) {
         boolean on = mouseX >= mx && mouseX < mx + W && mouseY >= ry && mouseY < ry + ROW;
         if (on) {
             Theme.round(c, mx + 3, ry, W - 6, ROW, 3, Theme.CARD_HOVER);
         }
-        c.drawText(tr, label, mx + 8, ry + 4, on ? Theme.TEXT : Theme.DIM, false);
+        c.drawText(tr, item.label(), mx + 8, ry + 4, item.danger() ? Theme.DANGER : on ? Theme.TEXT : Theme.DIM, false);
     }
 
     /** @return true when the click was used; a click outside closes the menu and goes through */
@@ -243,17 +304,9 @@ public final class MessageMenu {
             return true;
         }
         if (!forwarding) {
-            if (y >= my + 4 && y < my + 4 + ROW) {
-                MinecraftClient.getInstance().keyboard.setClipboard(text(entry));
-                status.accept("Copiado", Theme.SUCCESS);
-                close();
-            } else if (y >= my + 4 + ROW && y < my + 4 + 2 * ROW) {
-                forwarding = true;
-                scroll = 0;
-                query = "";
-                fillTargets();
-                filter();
-                place(mx, my, height());
+            int i = (int) Math.floor((y - my - 4) / ROW);
+            if (i >= 0 && i < items.size()) {
+                items.get(i).action().run();
             }
             return true;
         }

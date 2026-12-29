@@ -19,8 +19,8 @@ import java.util.Map;
  * without the mod see the normal message.
  */
 public final class Replies {
-    /** The message being answered: its author and text. */
-    public record Quote(String sender, String body) {
+    /** The message being answered: its author, its text and, when it was a GIF, its link (or null). */
+    public record Quote(String sender, String body, String gif) {
     }
 
     private record Meta(String from, String h, String qs, String qh, long at) {
@@ -30,6 +30,7 @@ public final class Replies {
     }
 
     private static final long MATCH_MS = 60_000L;
+    /** The answer itself is always among the newest lines. */
     private static final int SEARCH = 300;
 
     /** Quotes found, per message; the oldest are dropped past 500. */
@@ -40,7 +41,8 @@ public final class Replies {
         }
     };
     private static final List<Meta> METAS = new ArrayList<>();
-    private static ChatEntry replyTo;
+    /** Message being answered in each place ("CLAN", "PRIVATE:ana", "grp:4"): it never shows up in another one. */
+    private static final Map<String, ChatEntry> ANSWERING = new java.util.HashMap<>();
     private static Pending pending;
     private static long version;
 
@@ -58,12 +60,26 @@ public final class Replies {
         return version;
     }
 
-    public static synchronized ChatEntry replyTo() {
-        return replyTo;
+    /** The message being answered in this place, or null. */
+    public static synchronized ChatEntry replyTo(String where) {
+        return ANSWERING.get(where);
     }
 
-    public static synchronized void setReplyTo(ChatEntry e) {
-        replyTo = e;
+    /** Starts answering a message in one place; null stops. */
+    public static synchronized void setReplyTo(String where, ChatEntry e) {
+        if (e == null) {
+            ANSWERING.remove(where);
+        } else {
+            ANSWERING.put(where, e);
+        }
+    }
+
+    /** The message was deleted from the history: nothing answers it and its quote goes. */
+    public static synchronized void forget(ChatEntry e) {
+        ANSWERING.values().removeIf(x -> x == e);
+        if (QUOTES.remove(e) != null) {
+            version++;
+        }
     }
 
     /** Messages with text in Privados, Clan, Alianza and the groups can be answered. */
@@ -76,17 +92,35 @@ public final class Replies {
     }
 
     /** A quote that came with the message itself (group messages carry it). */
-    public static synchronized void attach(ChatEntry e, String sender, String body) {
-        QUOTES.put(e, new Quote(sender, body));
+    public static synchronized void attach(ChatEntry e, String sender, String body, String gif) {
+        QUOTES.put(e, new Quote(sender, body, gif));
         version++;
     }
 
-    /** The player sends the message typed while answering: the next own message carries the quote. */
-    public static synchronized void onSend() {
-        if (replyTo != null) {
-            pending = new Pending(replyTo, System.currentTimeMillis());
-            replyTo = null;
+    private static Quote quote(ChatEntry e) {
+        return new Quote(author(e), e.body(), chatutilities.core.pokemon.PokeShares.gifOf(e));
+    }
+
+    /** The player sends the message typed while answering: the next own message there carries the quote. */
+    public static synchronized void onSend(String where) {
+        ChatEntry e = ANSWERING.remove(where);
+        if (e != null) {
+            pending = new Pending(e, System.currentTimeMillis());
         }
+    }
+
+    /** What was going to be sent could not be: the answer waits again in its place. */
+    public static synchronized void undoSend(String where) {
+        if (pending != null) {
+            ANSWERING.put(where, pending.quoted());
+            pending = null;
+        }
+    }
+
+    /** Both messages belong to the same conversation: the same player in Privados, or the clan chat. */
+    static boolean sameChat(ChatEntry a, ChatEntry b) {
+        return a.type().isPrivate() ? b.type().isPrivate() && a.peer().equalsIgnoreCase(b.peer())
+                : a.type() == b.type() && a.peer().equals(b.peer());
     }
 
     public static String author(ChatEntry e) {
@@ -94,6 +128,12 @@ public final class Replies {
             return ChatUtilitiesCore.self();
         }
         return e.sender().isEmpty() ? e.peer() : e.sender();
+    }
+
+    /** Every GIF has the same text, so a GIF is told apart by its link. */
+    private static String hash(ChatEntry e) {
+        String gif = chatutilities.core.pokemon.PokeShares.gifOf(e);
+        return hash(gif != null ? "gif:" + gif : e.body());
     }
 
     static String hash(String body) {
@@ -118,17 +158,17 @@ public final class Replies {
         Pending p;
         synchronized (Replies.class) {
             p = pending;
-            if (mine && p != null && System.currentTimeMillis() - p.at() < 15_000L) {
+            if (mine && p != null && System.currentTimeMillis() - p.at() < 15_000L && sameChat(p.quoted(), e)) {
                 pending = null;
-                QUOTES.put(e, new Quote(author(p.quoted()), p.quoted().body()));
+                QUOTES.put(e, quote(p.quoted()));
                 version++;
-                h = hash(e.body());
+                h = hash(e);
             } else {
                 p = null;
             }
         }
         if (p != null && !h.isEmpty()) {
-            chatutilities.core.friends.FriendsService.reply(h, author(p.quoted()), hash(p.quoted().body()));
+            chatutilities.core.friends.FriendsService.reply(h, author(p.quoted()), hash(p.quoted()));
         }
         if (!mine) {
             match();
@@ -167,24 +207,16 @@ public final class Replies {
                 drop(m);
                 continue;
             }
-            ChatEntry reply = null;
-            ChatEntry quoted = null;
-            for (int i = recent.size() - 1; i >= 0; i--) {
-                ChatEntry e = recent.get(i);
-                if (!canReply(e)) {
-                    continue;
-                }
-                String who = author(e);
-                if (reply == null && now - e.time() < MATCH_MS && who.equalsIgnoreCase(m.from())
-                        && hash(e.body()).equals(m.h())) {
-                    reply = e;
-                } else if (quoted == null && who.equalsIgnoreCase(m.qs()) && hash(e.body()).equals(m.qh())) {
-                    quoted = e;
-                }
+            ChatEntry reply = find(recent, m.from(), m.h(), e -> now - e.time() < MATCH_MS);
+            if (reply == null) {
+                continue;
             }
-            if (reply != null && quoted != null) {
+            // The answered message may be much older: the whole conversation is searched.
+            ChatEntry quoted = find(ChatUtilitiesCore.LOG.all(ChatLog.Channel.of(reply.type())), m.qs(), m.qh(),
+                    e -> e != reply && sameChat(reply, e));
+            if (quoted != null) {
                 synchronized (Replies.class) {
-                    QUOTES.put(reply, new Quote(author(quoted), quoted.body()));
+                    QUOTES.put(reply, quote(quoted));
                     version++;
                 }
                 drop(m);
@@ -192,12 +224,23 @@ public final class Replies {
         }
     }
 
+    /** Newest message of that author with that fingerprint, or null. */
+    static ChatEntry find(List<ChatEntry> in, String who, String fingerprint, java.util.function.Predicate<ChatEntry> also) {
+        for (int i = in.size() - 1; i >= 0; i--) {
+            ChatEntry e = in.get(i);
+            if (canReply(e) && also.test(e) && author(e).equalsIgnoreCase(who) && hash(e).equals(fingerprint)) {
+                return e;
+            }
+        }
+        return null;
+    }
+
     private static synchronized void drop(Meta m) {
         METAS.remove(m);
     }
 
     public static synchronized void reset() {
-        replyTo = null;
+        ANSWERING.clear();
         pending = null;
         METAS.clear();
     }

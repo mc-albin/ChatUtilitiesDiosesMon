@@ -46,10 +46,11 @@ public class QuickWheelScreen extends Screen {
     /** Rows of the "+" card: actions, or the homes of one tab after "Home…". */
     private final List<Slot> pickList = new ArrayList<>();
     private int pickScroll;
-    /** What the "+" card lists: -1 actions, 0 homes, 1 clan homes, 2 protections, 3 player warps. */
+    /** What the "+" card lists: -1 actions, 0 homes, 1 clan homes, 2 protections, 3 player warps, 4 server warps. */
     private int pickTab = -1;
     private static final int TAB_PROT = 2;
     private static final int TAB_PWARP = 3;
+    private static final int TAB_WARP = 4;
     /** Name of the player warp being typed in the "+" card. */
     private net.minecraft.client.gui.widget.TextFieldWidget pwarpField;
     private int[] pwarpBox;
@@ -154,7 +155,7 @@ public class QuickWheelScreen extends Screen {
             ItemStack icon;
             if (s.matches("add|agregar|a[ñn]adir|invite|invitar")) {
                 label = "Prote: agregar";
-                icon = new ItemStack(Items.SHIELD);
+                icon = Art.of("protecciones");
             } else if (s.matches("remove|kick|del|delete|quitar|eliminar|expulsar|sacar")) {
                 label = "Prote: quitar";
                 icon = new ItemStack(Items.IRON_BARS);
@@ -178,22 +179,22 @@ public class QuickWheelScreen extends Screen {
     /** Every action the wheel can hold without a player, by id; only the ones this server has. */
     private java.util.Map<String, Slot> catalog() {
         java.util.Map<String, Slot> m = new java.util.LinkedHashMap<>();
-        m.put("panel", new Slot("panel", "Panel", new ItemStack(Items.WRITABLE_BOOK), () -> client.setScreen(panel())));
+        m.put("panel", new Slot("panel", "Panel", Art.of("chat"), () -> client.setScreen(panel())));
         if (chatutilities.core.raids.RaidParty.canOpenLobby()) {
-            m.put("raids", new Slot("raids", "Sala de raids", item("cobblemon:poke_ball", Items.SNOWBALL),
+            m.put("raids", new Slot("raids", "Sala de raids", Art.of("raids_y_amigos"),
                     () -> chatutilities.core.raids.RaidParty.openLobby()));
         }
         if (ServerCommands.usable("hatch")) {
-            m.put("hatch", new Slot("hatch", "Abrir huevos", Icons.eggReady(), MainPanelScreen::hatchAll));
+            m.put("hatch", new Slot("hatch", "Abrir huevos", Art.of("eclosionar"), MainPanelScreen::hatchAll));
         }
         String ec = ServerCommands.usable("ec") ? "ec" : ServerCommands.usable("enderchest") ? "enderchest" : null;
         if (ec != null) {
-            m.put("ec", new Slot("ec", "Cofre ender", new ItemStack(Items.ENDER_CHEST), () -> {
+            m.put("ec", new Slot("ec", "Cofre ender", Art.of("cofre_ender"), () -> {
                 ChatUtilitiesCore.quickRequested(ec);
                 ServerCommands.send(ec);
             }));
         }
-        m.put("tpaccept", new Slot("tpaccept", "Aceptar TP", new ItemStack(Items.ENDER_PEARL),
+        m.put("tpaccept", new Slot("tpaccept", "Aceptar TP", Art.of("aceptar_tp"),
                 () -> PlayerActions.acceptNewestTp(STATUS)));
         String nv = ServerCommands.usable("nightvision") ? "nightvision" : ServerCommands.usable("nv") ? "nv" : null;
         if (nv != null) {
@@ -204,8 +205,9 @@ public class QuickWheelScreen extends Screen {
                 ServerCommands.send(nv);
             }));
         }
-        for (QuickCommand q : QuickCommand.values()) {
-            if (q == QuickCommand.HATCH || q == QuickCommand.ENDERCHEST || q == QuickCommand.TPACCEPT || !ServerCommands.usable(q.literal())) {
+        for (QuickCommand q : QuickCommand.fixed()) {
+            if (q == QuickCommand.HATCH || q == QuickCommand.ENDERCHEST || q == QuickCommand.TPACCEPT
+                    || q == QuickCommand.NV || !ServerCommands.usable(q.literal())) {
                 continue;
             }
             m.put(q.id, new Slot(q.id, q.label, MainPanelScreen.quickIcon(q), () -> {
@@ -232,7 +234,7 @@ public class QuickWheelScreen extends Screen {
         String prot = id.substring(3);
         String alias = ModConfig.get().protAliases.getOrDefault(prot.toUpperCase(java.util.Locale.ROOT), "");
         ItemStack icon = chatutilities.ui.IconPickerScreen.icon("prot:" + prot.toUpperCase(java.util.Locale.ROOT),
-                new ItemStack(Items.SHIELD));
+                Art.of("proteccion"));
         return new Slot(id, alias.isBlank() ? prot : alias, icon, () -> {
             String cmd = "p tp " + prot;
             ChatUtilitiesCore.quickRequested(cmd);
@@ -245,14 +247,22 @@ public class QuickWheelScreen extends Screen {
         String what = id.substring(3);
         int cut = what.indexOf(' ');
         String label = cut < 0 ? what : what.substring(cut + 1) + " \u00b7 " + what.substring(0, cut);
-        return new Slot(id, label, new ItemStack(Items.LODESTONE), () -> {
+        return new Slot(id, label, Art.of("pwarp"), () -> {
             String cmd = "pwarp visit " + what;
             ChatUtilitiesCore.quickRequested(cmd);
             ServerCommands.send(cmd);
         });
     }
 
-    /** Places saved by name (homes, protections, player warps); null for the fixed actions. */
+    /** A wheel place that goes to one of the server's warps ("warp:name"). */
+    private static Slot warpSlot(QuickCommand q) {
+        return new Slot(q.id, q.shortLabel(), MainPanelScreen.quickIcon(q), () -> {
+            ChatUtilitiesCore.quickRequested(q.command);
+            ServerCommands.send(q.command);
+        });
+    }
+
+    /** Places saved by name (homes, protections, warps, player warps); null for the fixed actions. */
     private static Slot namedSlot(String id) {
         if (id.startsWith("h0:") || id.startsWith("h1:")) {
             return homeSlot(id);
@@ -263,11 +273,17 @@ public class QuickWheelScreen extends Screen {
         if (id.startsWith("pw:") && id.length() > 3) {
             return ServerCommands.usable("pwarp") ? pwarpSlot(id) : null;
         }
+        if (id.startsWith(QuickCommand.WARP_ID)) {
+            String name = id.substring(QuickCommand.WARP_ID.length());
+            return ServerCommands.usable("warp") && chatutilities.core.commands.Warps.valid(name)
+                    ? warpSlot(QuickCommand.warp(name)) : null;
+        }
         return null;
     }
 
     private static boolean named(String id) {
-        return id.startsWith("h0:") || id.startsWith("h1:") || id.startsWith("pt:") || id.startsWith("pw:");
+        return id.startsWith("h0:") || id.startsWith("h1:") || id.startsWith("pt:") || id.startsWith("pw:")
+                || id.startsWith(QuickCommand.WARP_ID);
     }
 
     /** Asks the server what it suggests after "pwarp visit " and, with a nick, that player's warps. */
@@ -336,22 +352,28 @@ public class QuickWheelScreen extends Screen {
         pickList.clear();
         pickList.addAll(spare);
         if (chatutilities.ui.section.HomesSection.available(0)) {
-            pickList.add(new Slot("@h0", "Home…", new ItemStack(Items.RED_BED), null));
+            pickList.add(new Slot("@h0", "Home…", Art.of("home"), null));
         }
         if (chatutilities.ui.section.HomesSection.available(1)) {
-            pickList.add(new Slot("@h1", "Home del clan…", new ItemStack(Items.WHITE_BANNER), null));
+            pickList.add(new Slot("@h1", "Home del clan…", Art.of("home_del_clan"), null));
         }
         if (ServerCommands.usable("p")) {
-            pickList.add(new Slot("@pt", "Protección…", new ItemStack(Items.SHIELD), null));
+            pickList.add(new Slot("@pt", "Protección…", Art.of("proteccion"), null));
+        }
+        if (ServerCommands.usable("warp")) {
+            pickList.add(new Slot("@wr", "Warp…", Art.of("warp"), null));
         }
         if (ServerCommands.usable("pwarp")) {
-            pickList.add(new Slot("@pw", "Pwarp…", new ItemStack(Items.LODESTONE), null));
+            pickList.add(new Slot("@pw", "Pwarp…", Art.of("pwarp"), null));
         }
     }
 
     private void openHomes(int t) {
         pickTab = t;
         pickScroll = 0;
+        if (t == TAB_WARP) {
+            chatutilities.core.commands.Warps.fetch();
+        }
         if (t == TAB_PWARP) {
             fetchPwarps("");
             pwarpNick = pwarpBoxOf("Nick del dueño");
@@ -369,6 +391,14 @@ public class QuickWheelScreen extends Screen {
     private void refillHomes() {
         pickList.clear();
         List<String> o = order();
+        if (pickTab == TAB_WARP) {
+            for (QuickCommand q : QuickCommand.warps()) {
+                if (!o.contains(q.id)) {
+                    pickList.add(warpSlot(q));
+                }
+            }
+            return;
+        }
         if (pickTab == TAB_PROT) {
             List<chatutilities.core.info.Protections.Entry> prots = chatutilities.core.info.Protections.list();
             if (prots != null) {
@@ -387,7 +417,7 @@ public class QuickWheelScreen extends Screen {
             String typed = typedPwarp();
             if (typed != null && !o.contains(typed)) {
                 pickList.add(new Slot(typed, "+ " + (name.isEmpty() ? nick : nick.isEmpty() ? name : name + " \u00b7 " + nick),
-                        new ItemStack(Items.LODESTONE), null));
+                        Art.of("pwarp"), null));
             }
             if (!nick.isEmpty() && System.currentTimeMillis() - nickTypedAt > 500L) {
                 // A moment after the last letter, so the server is asked once and not per letter.
@@ -431,25 +461,25 @@ public class QuickWheelScreen extends Screen {
         List<Slot> slots = all;
         if (target != null) {
             String n = target;
-            slots.add(new Slot("msg", "Mensaje", new ItemStack(Items.WRITABLE_BOOK), () -> {
+            slots.add(new Slot("msg", "Mensaje", Art.of("chat"), () -> {
                 MainPanelScreen p = panel();
                 client.setScreen(p);
                 p.openPrivate(n);
             }));
-            slots.add(new Slot("pay", "Pagar", new ItemStack(Items.GOLD_INGOT), () -> {
+            slots.add(new Slot("pay", "Pagar", Art.of("pagos"), () -> {
                 MainPanelScreen p = panel();
                 client.setScreen(p);
                 p.openPay(n);
             }));
             boolean friend = chatutilities.core.friends.FriendsService.isFriend(n);
-            slots.add(new Slot("friend", friend ? "Ya es amigo" : "+ Amigo", new ItemStack(Items.POPPY), () -> {
+            slots.add(new Slot("friend", friend ? "Ya es amigo" : "+ Amigo", Art.of("amigos"), () -> {
                 if (!friend) {
                     PlayerActions.addFriend(n, STATUS);
                 }
             }));
             slots.add(new Slot("profile", "Perfil", new ItemStack(Items.BOOK), () -> client.setScreen(new ProfileScreen(null, n))));
             if (chatutilities.core.raids.RaidParty.canInvite()) {
-                slots.add(new Slot("raid", "Inv. raid", item("cobblemon:poke_ball", Items.SNOWBALL), () -> PlayerActions.raidInvite(n, STATUS)));
+                slots.add(new Slot("raid", "Inv. raid", Art.of("raids_y_amigos"), () -> PlayerActions.raidInvite(n, STATUS)));
             }
             boolean ign = chatutilities.core.chat.Blocks.ignored(n);
             slots.add(new Slot("ignore", ign ? "Dejar de ignorar" : "Ignorar", new ItemStack(Items.BARRIER), () ->
@@ -571,7 +601,7 @@ public class QuickWheelScreen extends Screen {
             c.drawText(textRenderer, n, cx - textRenderer.getWidth(n) / 2, below, Theme.BRIGHT, true);
             below += 11;
         } else {
-            c.drawItem(new ItemStack(Items.COMPASS), cx - 8, cy - 8);
+            Art.draw(c, Art.of("accesos"), cx - 8, cy - 8);
         }
         if (pages() > 1) {
             // One dot per page under the center; the mouse wheel or Tab turns the page.
@@ -611,7 +641,7 @@ public class QuickWheelScreen extends Screen {
             }
             Theme.box(c, sx - bw / 2, sy - bw / 2, bw, bw, Theme.R_CARD, on ? Theme.withAlpha(Theme.ACCENT, 0x70)
                     : Theme.withAlpha(Theme.BASE, 0xE0), on ? Theme.ACCENT : Theme.BORDER_STRONG);
-            c.drawItem(slot.icon(), sx - 8, sy - 8);
+            Art.draw(c, slot.icon(), sx - 8, sy - 8);
             String label = slot.label();
             int lw = textRenderer.getWidth(label);
             int ly = sy + bw / 2 + 3;
@@ -629,7 +659,7 @@ public class QuickWheelScreen extends Screen {
             c.getMatrices().push();
             c.getMatrices().translate(0, 0, 200);
             Theme.box(c, mouseX - 15, mouseY - 15, 30, 30, Theme.R_CARD, Theme.withAlpha(Theme.ACCENT, 0x90), Theme.ACCENT);
-            c.drawItem(held.icon(), mouseX - 8, mouseY - 8);
+            Art.draw(c, held.icon(), mouseX - 8, mouseY - 8);
             c.getMatrices().pop();
         }
         if (picking) {
@@ -664,6 +694,7 @@ public class QuickWheelScreen extends Screen {
             case 0 -> "Elige un home";
             case 1 -> "Elige un home del clan";
             case TAB_PROT -> "Elige una protección";
+            case TAB_WARP -> "Elige un warp";
             default -> "Agregar un pwarp";
         };
         c.drawText(textRenderer, title, x + 8, y + 7, Theme.ACCENT, false);
@@ -686,6 +717,7 @@ public class QuickWheelScreen extends Screen {
                 case -1 -> "No hay más acciones.";
                 case TAB_PROT -> chatutilities.core.info.Protections.list() == null
                         ? "Abre tus protecciones en el panel." : "No hay más protecciones.";
+                case TAB_WARP -> "No hay más warps.";
                 case TAB_PWARP -> "Escribe el nick y el nombre.";
                 default -> "Buscando homes…";
             };
@@ -697,7 +729,7 @@ public class QuickWheelScreen extends Screen {
             if (hv) {
                 Theme.round(c, x + 4, ry, w - 8, rowH, Theme.R_SMALL, Theme.CARD_HOVER);
             }
-            c.drawItem(s.icon(), x + 8, ry + 2);
+            Art.draw(c, s.icon(), x + 8, ry + 2);
             c.drawText(textRenderer, textRenderer.trimToWidth(s.label(), w - 40), x + 30, ry + 6, hv ? Theme.BRIGHT : Theme.TEXT, false);
             pickRows.add(new int[]{x + 4, ry, w - 8, rowH, i});
             ry += rowH;
@@ -733,6 +765,8 @@ public class QuickWheelScreen extends Screen {
                         openHomes(id.charAt(2) - '0');
                     } else if (id.equals("@pt")) {
                         openHomes(TAB_PROT);
+                    } else if (id.equals("@wr")) {
+                        openHomes(TAB_WARP);
                     } else if (id.equals("@pw")) {
                         openHomes(TAB_PWARP);
                     } else if (id.startsWith("@nick:")) {

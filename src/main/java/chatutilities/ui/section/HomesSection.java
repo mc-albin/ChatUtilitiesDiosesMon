@@ -89,7 +89,7 @@ public class HomesSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.RED_BED);
+        return chatutilities.ui.Art.of("homes");
     }
 
     @Override
@@ -289,7 +289,7 @@ public class HomesSection extends Section {
     /** The icon chosen for a home, or the usual one. */
     public static ItemStack homeIcon(int t, String home) {
         return chatutilities.ui.IconPickerScreen.icon((t == 0 ? "home:" : "clan:") + home,
-                new ItemStack(t == 0 ? Items.RED_BED : Items.WHITE_BANNER));
+                t == 0 ? chatutilities.ui.Art.of("home") : chatutilities.ui.Art.of("home_del_clan"));
     }
 
     private static void fetch(int t, boolean force) {
@@ -473,7 +473,7 @@ public class HomesSection extends Section {
         int rows = (items.size() + cols - 1) / cols;
         int visibleRows = Math.max(1, (y + h - top + GAP) / (CARD_H + GAP));
         scroll = Math.max(0, Math.min(scroll, Math.max(0, rows - visibleRows)));
-        ItemStack icon = new ItemStack(tab == 0 ? Items.RED_BED : Items.WHITE_BANNER);
+        ItemStack icon = tab == 0 ? chatutilities.ui.Art.of("home") : chatutilities.ui.Art.of("home_del_clan");
         int dropAt = dragFrom >= 0 && dragMoved ? cardAt(dragX, dragY, top, cols, cw, items.size()) : -1;
         for (int i = scroll * cols; i < items.size(); i++) {
             int row = i / cols - scroll;
@@ -502,7 +502,7 @@ public class HomesSection extends Section {
                 if (onIcon) {
                     Theme.box(c, ix - 2, cy + 3, 20, 20, 3, Theme.SELECT, Theme.withAlpha(Theme.ACCENT, 0xC0));
                 }
-                c.drawItem(iconOf(home, BACK.equals(home) ? new ItemStack(Items.RECOVERY_COMPASS) : icon), ix, cy + 5);
+                chatutilities.ui.Art.draw(c, iconOf(home, BACK.equals(home) ? chatutilities.ui.Art.of("volver_atras") : icon), ix, cy + 5);
                 String name = tr.trimToWidth(items.get(i)[0], cw - 8);
                 c.drawText(tr, name, cx + (cw - tr.getWidth(name)) / 2, cy + 25,
                         picked ? Theme.ACCENT : hover ? Theme.BRIGHT : Theme.TEXT, false);
@@ -534,7 +534,7 @@ public class HomesSection extends Section {
             m.push();
             m.translate(0, 0, 200);
             Theme.box(c, gx, gy, cw, CARD_H, Theme.R_CARD, Theme.withAlpha(Theme.BASE, 0xE0), Theme.withAlpha(Theme.ACCENT, 0xD0));
-            c.drawItem(iconOf(items.get(dragFrom)[2], icon), gx + (cw - 16) / 2, gy + 5);
+            chatutilities.ui.Art.draw(c, iconOf(items.get(dragFrom)[2], icon), gx + (cw - 16) / 2, gy + 5);
             String name = tr.trimToWidth(items.get(dragFrom)[0], cw - 8);
             c.drawText(tr, name, gx + (cw - tr.getWidth(name)) / 2, gy + 25, Theme.BRIGHT, false);
             m.pop();

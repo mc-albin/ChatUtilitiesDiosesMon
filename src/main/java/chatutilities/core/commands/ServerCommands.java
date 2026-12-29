@@ -36,6 +36,19 @@ public final class ServerCommands {
         return d != null && !d.getRoot().getChildren().isEmpty();
     }
 
+    private static CommandDispatcher<CommandSource> written;
+
+    /** Writes the server's command names to the game log once per connection, to know which ones exist. */
+    public static void logOnce() {
+        CommandDispatcher<CommandSource> d = dispatcher();
+        if (d == null || d == written || d.getRoot().getChildren().isEmpty()) {
+            return;
+        }
+        written = d;
+        org.slf4j.LoggerFactory.getLogger("ChatUtilities-Comandos").info("Comandos del servidor: {}",
+                d.getRoot().getChildren().stream().map(CommandNode::getName).sorted().collect(java.util.stream.Collectors.joining(" ")));
+    }
+
     public static Support support(String literal) {
         if (!treeKnown()) {
             return Support.UNKNOWN;

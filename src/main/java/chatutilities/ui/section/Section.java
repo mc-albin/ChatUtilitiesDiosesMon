@@ -244,10 +244,10 @@ public abstract class Section {
         status(text, color);
     }
 
-    /** Right click on a message inside this section. */
-    public void openMessageMenu(chatutilities.core.chat.ChatEntry e, double mx, double my) {
+    /** Right click on a message inside this section; {@code reply} and {@code delete} may be null. */
+    public void openMessageMenu(chatutilities.core.chat.ChatEntry e, double mx, double my, Runnable reply, Runnable delete) {
         nameMenu.close();
-        messageMenu.open(e, mx, my, x, y, w, h);
+        messageMenu.open(e, mx, my, x, y, w, h, reply, delete, this::messageStatus);
     }
 
     /** Right click on a player name inside this section. */

@@ -172,6 +172,10 @@ public final class Groups {
             q.addProperty("s", quote.sender());
             String b = quote.body().strip();
             q.addProperty("b", b.length() > 120 ? b.substring(0, 119) + "…" : b);
+            String gif = chatutilities.core.pokemon.PokeShares.gifOf(quote);
+            if (gif != null) {
+                q.addProperty("g", gif);
+            }
             o.add("q", q);
         }
         return FriendsService.raw(o);
@@ -307,7 +311,9 @@ public final class Groups {
         if (d.has("q") && d.get("q").isJsonObject()) {
             JsonObject q = d.getAsJsonObject("q");
             if (q.has("s") && q.has("b")) {
-                chatutilities.core.chat.Replies.attach(e, q.get("s").getAsString(), q.get("b").getAsString());
+                String gif = q.has("g") && q.get("g").isJsonPrimitive() ? q.get("g").getAsString() : null;
+                chatutilities.core.chat.Replies.attach(e, q.get("s").getAsString(), q.get("b").getAsString(),
+                        chatutilities.core.gif.GifLinks.isCanonical(gif) ? gif : null);
             }
         }
         List<ChatEntry> list = MSGS.computeIfAbsent(id, k -> new ArrayList<>());
@@ -318,6 +324,23 @@ public final class Groups {
         LAST_MID.put(id, mid);
         version++;
         return true;
+    }
+
+    /** Deletes one message from this computer; the other members keep theirs. */
+    public static boolean remove(ChatEntry e) {
+        boolean gone = false;
+        synchronized (Groups.class) {
+            for (List<ChatEntry> list : MSGS.values()) {
+                gone |= list.removeIf(x -> x == e);
+            }
+            if (gone) {
+                version++;
+            }
+        }
+        if (gone) {
+            save();
+        }
+        return gone;
     }
 
     static void disconnect() {

@@ -1,6 +1,7 @@
 package chatutilities.ui.section;
 
 import chatutilities.core.events.EventImages;
+import chatutilities.core.events.EventTime;
 import chatutilities.core.events.Events;
 import chatutilities.core.friends.FriendsService;
 import chatutilities.core.players.PlayerHeads;
@@ -12,11 +13,9 @@ import net.minecraft.client.gui.PlayerSkinDrawer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -29,7 +28,10 @@ import java.util.Locale;
 public class EventsSection extends Section {
     private static final int CARD_H = 132;
     private static final int MAX_CHANNELS = 4;
-    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEEE dd/MM · HH:mm", new Locale("es"));
+    private static final int UPCOMING = 0;
+    private static final int PROPOSE = 1;
+    private static final int REVIEW = 2;
+    private static final int TRASH = 3;
 
     /** Platforms a channel can be on: name, address before the user name, button colour. */
     private enum Platform {
@@ -67,7 +69,12 @@ public class EventsSection extends Section {
     }
 
     private final List<Hit> hits = new ArrayList<>();
+    /** Open page: UPCOMING, PROPOSE, REVIEW or TRASH (not every player has the last two). */
     private int tab;
+    /** Pages of the last layout, to rebuild the tabs when one comes or goes. */
+    private List<Integer> shownPages = List.of();
+    /** Event waiting for "¿Seguro?" in the card in the middle, or null. */
+    private Events.Event deleting;
     private int scroll;
     /** Event opened in full, or -1 for the list. */
     private long openId = -1;
@@ -98,7 +105,7 @@ public class EventsSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.FIREWORK_ROCKET);
+        return chatutilities.ui.Art.of("eventos");
     }
 
     @Override
@@ -106,27 +113,46 @@ public class EventsSection extends Section {
         return "BETA";
     }
 
+    private List<Integer> pages() {
+        List<Integer> out = new ArrayList<>(List.of(UPCOMING, PROPOSE));
+        if (Events.admin()) {
+            out.add(REVIEW);
+        }
+        if (Events.admin() || !Events.trash().isEmpty() || tab == TRASH) {
+            out.add(TRASH);
+        }
+        return out;
+    }
+
     @Override
     public List<String> tabs() {
-        return Events.admin() ? List.of("Próximos", "Proponer", "Revisar") : List.of("Próximos", "Proponer");
+        return pages().stream().map(p -> switch (p) {
+            case PROPOSE -> "Proponer";
+            case REVIEW -> "Revisar";
+            case TRASH -> "Papelera";
+            default -> "Próximos";
+        }).toList();
     }
 
     @Override
     public int selectedTab() {
-        return tab;
+        return Math.max(0, pages().indexOf(tab));
     }
 
     @Override
     public int tabBadge(int index) {
-        return index == 2 ? Events.pending().size() : 0;
+        List<Integer> p = pages();
+        return index >= 0 && index < p.size() && p.get(index) == REVIEW ? Events.pending().size() : 0;
     }
 
     @Override
     public void selectTab(int index) {
-        if (index != tab) {
-            tab = index;
+        List<Integer> p = pages();
+        if (index >= 0 && index < p.size() && p.get(index) != tab) {
+            tab = p.get(index);
             scroll = 0;
             openId = -1;
+            deleting = null;
             screen.relayout();
         }
     }
@@ -144,7 +170,8 @@ public class EventsSection extends Section {
     @Override
     protected void build() {
         title = null;
-        if (tab != 1) {
+        shownPages = pages();
+        if (tab != PROPOSE) {
             return;
         }
         int fw = Math.min(w, 360);
@@ -154,6 +181,8 @@ public class EventsSection extends Section {
         fy += 22;
         field(fx, fy, 70, "dd/mm", 1, 5);
         field(fx + 74, fy, 60, "hh:mm", 2, 5);
+        whenX = fx + 142;
+        whenY = fy;
         fy += 22;
         field(fx, fy, fw, "Descripción (opcional)", 3, 800);
         fy += 22;
@@ -191,6 +220,9 @@ public class EventsSection extends Section {
     }
 
     private int formBottom;
+    /** Beside the hour box: whose hour it is. */
+    private int whenX;
+    private int whenY;
 
     private void removeChannel(int slot) {
         for (int i = slot; i < channels - 1; i++) {
@@ -300,23 +332,31 @@ public class EventsSection extends Section {
             wrap(c, "Conecta con Amigos para ver y proponer eventos.", x + 4, y + 6, w - 8, Theme.MUTED);
             return;
         }
-        if (tab != 1 && openId >= 0) {
-            Events.Event e = find(tab == 2 ? Events.pending() : Events.list(), openId);
+        if (tab != PROPOSE && openId >= 0) {
+            Events.Event e = find(tab == REVIEW ? Events.pending() : tab == TRASH ? Events.trash() : Events.list(), openId);
             if (e != null) {
-                renderDetail(c, e, mouseX, mouseY, tab == 2);
+                renderDetail(c, e, mouseX, mouseY);
                 drawStatusBox(c, x + 4, y + h - 12);
                 return;
             }
             openId = -1;
         }
         switch (tab) {
-            case 1 -> renderPropose(c, mouseX, mouseY);
-            case 2 -> renderCards(c, Events.pending(), mouseX, mouseY, true, y);
+            case PROPOSE -> renderPropose(c, mouseX, mouseY);
+            case REVIEW -> renderCards(c, Events.pending(), mouseX, mouseY, y);
+            case TRASH -> {
+                if (Events.trash().isEmpty()) {
+                    wrap(c, "La papelera está vacía. Los eventos borrados se guardan aquí " + Events.TRASH_DAYS + " días.",
+                            x + 4, y + 6, w - 8, Theme.MUTED);
+                } else {
+                    renderCards(c, Events.trash(), mouseX, mouseY, y);
+                }
+            }
             default -> {
                 if (Events.list().isEmpty()) {
                     wrap(c, "No hay eventos próximos. Propón uno en la pestaña Proponer.", x + 4, y + 6, w - 8, Theme.MUTED);
                 } else {
-                    renderCards(c, Events.list(), mouseX, mouseY, false, y);
+                    renderCards(c, Events.list(), mouseX, mouseY, y);
                 }
             }
         }
@@ -336,12 +376,22 @@ public class EventsSection extends Section {
         int fw = Math.min(w, 360);
         int rx = x + fw + 10;
         int top = formBottom + 4;
+        long at = drafts[1].isBlank() || drafts[2].isBlank() ? -1 : parseWhen(drafts[1].strip(), drafts[2].strip());
+        line(c, "En tu hora: cada quien", whenX, whenY + 1, x + fw - whenX, Theme.MUTED);
+        line(c, "verá la suya.", whenX, whenY + 10, x + fw - whenX, Theme.MUTED);
         if (rx + 120 <= x + w) {
             // Room on the right: how it works.
             int ty = y + 4;
             ty += wrap(c, "Un administrador revisa cada evento antes de publicarlo.", rx, ty, x + w - rx, Theme.MUTED) + 4;
             ty += wrap(c, "Cuando se aprueba, todos reciben un aviso.", rx, ty, x + w - rx, Theme.FAINT) + 4;
-            wrap(c, "Puedes poner hasta " + MAX_CHANNELS + " canales: pulsa la plataforma para cambiarla.", rx, ty, x + w - rx, Theme.FAINT);
+            ty += wrap(c, "Puedes poner hasta " + MAX_CHANNELS + " canales: pulsa la plataforma para cambiarla.", rx, ty, x + w - rx, Theme.FAINT) + 6;
+            if (at > 0) {
+                c.drawText(tr, "Se verá así:", rx, ty, Theme.ACCENT, false);
+                ty += 11;
+                for (String l : EventTime.countries(at)) {
+                    ty += wrap(c, l, rx, ty, x + w - rx, Theme.TEXT);
+                }
+            }
         }
         if (top + 12 > y + h - 4) {
             return;
@@ -361,15 +411,15 @@ public class EventsSection extends Section {
             int sw = tr.getWidth(st) + 8;
             Theme.box(c, x, ry, sw, 12, 6, Theme.withAlpha(col, 0x30), Theme.withAlpha(col, 0xA0));
             c.drawText(tr, st, x + 4, ry + 2, col, false);
-            String when = Instant.ofEpochMilli(e.at()).atZone(ZoneId.systemDefault()).format(WHEN);
+            String when = EventTime.when(e.at());
             line(c, e.title() + " · " + when, x + sw + 6, ry + 2, w - sw - 60, Theme.TEXT);
-            button(c, x + w - 48, ry - 1, 46, "Borrar", Theme.btn("cancel"), mouseX, mouseY, () -> Events.delete(e.id()));
+            button(c, x + w - 48, ry - 1, 46, "Borrar", Theme.btn("cancel"), mouseX, mouseY, () -> deleting = e);
             ry += 15;
         }
     }
 
     /** Picture fitted inside a box, keeping its shape; the rocket while it loads. */
-    private void picture(DrawContext c, Events.Event e, int bx, int by, int bw, int bh) {
+    private void picture(DrawContext c, Events.Event e, int bx, int by, int bw, int bh, int mouseX, int mouseY) {
         Theme.box(c, bx, by, bw, bh, Theme.R_SMALL, Theme.withAlpha(0xFF000000, 0x60), Theme.BORDER);
         EventImages.Picture p = EventImages.get(e.img());
         if (p != null) {
@@ -377,10 +427,16 @@ public class EventsSection extends Section {
             int dw = Math.max(1, Math.round(p.w() * s));
             int dh = Math.max(1, Math.round(p.h() * s));
             c.drawTexture(p.id(), bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh, 0, 0, p.w(), p.h(), p.w(), p.h());
+            // A click on the picture opens it in full.
+            if (deleting == null) {
+                chatutilities.ui.widget.EventShowcase.enlargeHint(c, tr, new int[]{bx, by, bw, bh}, mouseX, mouseY);
+            }
+            hits.add(new Hit(bx, by, bw, bh, () ->
+                    mc.setScreen(new chatutilities.ui.ImageViewScreen(mc.currentScreen, e.img(), e.title()))));
         } else {
             String why = EventImages.error(e.img());
             int iy = why == null ? by + bh / 2 - 8 : by + bh / 2 - 14;
-            c.drawItem(new ItemStack(Items.FIREWORK_ROCKET), bx + bw / 2 - 8, iy);
+            chatutilities.ui.Art.draw(c, chatutilities.ui.Art.of("cohete"), bx + bw / 2 - 8, iy);
             if (why != null) {
                 String t = tr.trimToWidth(why, bw - 8);
                 c.drawText(tr, t, bx + (bw - tr.getWidth(t)) / 2, iy + 20, Theme.FAINT, false);
@@ -407,8 +463,8 @@ public class EventsSection extends Section {
         return Math.max(60, Math.min(max, Math.round(bh * ratio)));
     }
 
-    private void renderCards(DrawContext c, List<Events.Event> list, int mouseX, int mouseY, boolean review, int top) {
-        if (review && list.isEmpty()) {
+    private void renderCards(DrawContext c, List<Events.Event> list, int mouseX, int mouseY, int top) {
+        if (tab == REVIEW && list.isEmpty()) {
             c.drawText(tr, "No hay eventos por revisar.", x + 4, top + 6, Theme.MUTED, false);
             return;
         }
@@ -423,14 +479,14 @@ public class EventsSection extends Section {
             if (ch < 60) {
                 break;
             }
-            boolean live = e.live(now);
+            boolean live = e.deleted() == 0 && e.live(now);
             boolean hover = mouseX >= x && mouseX < x + w && mouseY >= cy && mouseY < cy + ch;
             Theme.box(c, x, cy, w, ch, Theme.R_CARD, Theme.withAlpha(Theme.BASE, hover ? 0xD8 : 0xB0),
                     live ? Theme.withAlpha(Theme.DANGER, 0xC0) : hover ? Theme.withAlpha(Theme.ACCENT, 0x90) : Theme.BORDER);
             decorate(c, x, cy, w, ch);
             int ih = ch - 10;
             int iw = pictureW(e, ih, Math.max(80, w * 2 / 5));
-            picture(c, e, x + 5, cy + 5, iw, ih);
+            picture(c, e, x + 5, cy + 5, iw, ih, mouseX, mouseY);
             int tx = x + iw + 13;
             int right = x + w - 8;
             header(c, e, tx, cy + 6, right, now, live);
@@ -447,7 +503,7 @@ public class EventsSection extends Section {
                     c.drawText(tr, "Ver más…", right - tr.getWidth("Ver más…"), by - 12, Theme.ACCENT, false);
                 }
             }
-            buttons(c, e, tx, by, right, mouseX, mouseY, review);
+            buttons(c, e, tx, by, right, mouseX, mouseY);
             long id = e.id();
             hits.add(new Hit(x, cy, w, ch, () -> {
                 openId = id;
@@ -460,8 +516,8 @@ public class EventsSection extends Section {
 
     /** Title, countdown or "EN VIVO", date and who runs it. */
     private void header(DrawContext c, Events.Event e, int tx, int ty, int right, long now, boolean live) {
-        String when = Instant.ofEpochMilli(e.at()).atZone(ZoneId.systemDefault()).format(WHEN);
-        String left = live ? "EN VIVO" : countdown(e.at() - now);
+        String when = EventTime.when(e.at()) + " (tu hora)";
+        String left = live ? "EN VIVO" : e.deleted() > 0 ? trashLeft(e, now) : countdown(e.at() - now);
         int lw = tr.getWidth(left) + (live ? 8 : 0);
         line(c, e.title(), tx, ty, right - tx - lw - 6, 0xFFFFFFFF);
         if (live) {
@@ -470,13 +526,21 @@ public class EventsSection extends Section {
         } else {
             c.drawText(tr, left, right - lw, ty, Theme.ACCENT, false);
         }
-        c.drawText(tr, when, tx, ty + 11, Theme.MUTED, false);
+        line(c, when, tx, ty + 11, right - tx, Theme.MUTED);
         PlayerSkinDrawer.draw(c, PlayerHeads.get(e.by()), tx, ty + 23, 8);
         c.drawText(tr, e.by(), tx + 11, ty + 23, Theme.TEXT, false);
     }
 
     /** One button per channel, then interest, approve or delete. */
-    private void buttons(DrawContext c, Events.Event e, int bx, int by, int right, int mouseX, int mouseY, boolean review) {
+    private void buttons(DrawContext c, Events.Event e, int bx, int by, int right, int mouseX, int mouseY) {
+        if (tab == TRASH) {
+            button(c, bx, by, 66, "Recuperar", Theme.SUCCESS, mouseX, mouseY, () -> {
+                status(Events.restore(e.id()) ? "Recuperando el evento…" : "Sin conexión con Amigos.", Theme.MUTED);
+                sentAt = System.currentTimeMillis();
+                openId = -1;
+            });
+            return;
+        }
         for (String l : e.channels()) {
             Platform p = Platform.of(l);
             int bw = tr.getWidth(p.label) + 14;
@@ -485,7 +549,7 @@ public class EventsSection extends Section {
             }
             bx += button(c, bx, by, bw, p.label, p.color, mouseX, mouseY, () -> openLink(l)) + 4;
         }
-        if (review) {
+        if (tab == REVIEW) {
             bx += button(c, bx, by, 56, "Aprobar", Theme.SUCCESS, mouseX, mouseY, () -> Events.review(e.id(), true)) + 4;
             button(c, bx, by, 60, "Rechazar", Theme.DANGER, mouseX, mouseY, () -> Events.review(e.id(), false));
             return;
@@ -495,22 +559,19 @@ public class EventsSection extends Section {
         bx += button(c, bx, by, lw, label, e.mine() ? Theme.SUCCESS : Theme.btn("neutral"), mouseX, mouseY,
                 () -> Events.interest(e.id(), !e.mine())) + 4;
         if ((e.own() || Events.admin()) && bx + 46 <= right) {
-            button(c, bx, by, 46, "Borrar", Theme.btn("cancel"), mouseX, mouseY, () -> {
-                Events.delete(e.id());
-                openId = -1;
-            });
+            button(c, bx, by, 46, "Borrar", Theme.btn("cancel"), mouseX, mouseY, () -> deleting = e);
         }
     }
 
     /** The whole event: picture as big as it fits on the left, everything else on the right. */
-    private void renderDetail(DrawContext c, Events.Event e, int mouseX, int mouseY, boolean review) {
+    private void renderDetail(DrawContext c, Events.Event e, int mouseX, int mouseY) {
         long now = System.currentTimeMillis();
         button(c, x, y + 1, 54, "‹ Volver", Theme.btn("neutral"), mouseX, mouseY, () -> openId = -1);
         int top = y + 20;
         int bh = y + h - top - 2;
         int iw = e.img().isEmpty() ? 0 : pictureW(e, bh, w / 2);
         if (iw > 0) {
-            picture(c, e, x, top, iw, bh);
+            picture(c, e, x, top, iw, bh, mouseX, mouseY);
             if (chatutilities.ui.Xmas.on()) {
                 chatutilities.ui.Xmas.batch(c, () -> {
                     chatutilities.ui.Xmas.snow(c, x, top, iw);
@@ -520,11 +581,20 @@ public class EventsSection extends Section {
         }
         int tx = x + iw + (iw > 0 ? 10 : 2);
         int right = x + w - 4;
-        header(c, e, tx, top + 2, right, now, e.live(now));
+        header(c, e, tx, top + 2, right, now, e.deleted() == 0 && e.live(now));
         int by = y + h - 18;
-        buttons(c, e, tx, by, right, mouseX, mouseY, review);
-        // Full description, scrolled with the wheel when it is long.
-        int dy = top + 40;
+        buttons(c, e, tx, by, right, mouseX, mouseY);
+        // The same hour in the other countries, then the full description (the wheel scrolls it).
+        int dy = top + 38;
+        for (var l : tr.wrapLines(net.minecraft.text.Text.literal(String.join("  ·  ", EventTime.countries(e.at()))),
+                Math.max(20, right - tx))) {
+            if (dy + 30 > by) {
+                break;
+            }
+            c.drawText(tr, l, tx, dy, Theme.FAINT, false);
+            dy += 10;
+        }
+        dy += 5;
         int areaH = by - 6 - dy;
         var lines = tr.wrapLines(net.minecraft.text.Text.literal(e.desc().isEmpty() ? "Sin descripción." : e.desc()),
                 Math.max(20, right - tx));
@@ -542,6 +612,81 @@ public class EventsSection extends Section {
             c.fill(right + 1, dy, right + 2, dy + track, Theme.withAlpha(Theme.BORDER, 0x80));
             c.fill(right, ty, right + 3, ty + thumb, Theme.withAlpha(Theme.ACCENT, 0xC0));
         }
+    }
+
+    private static String trashLeft(Events.Event e, long now) {
+        long days = (e.deleted() + Events.TRASH_DAYS * 86_400_000L - now + 86_399_999L) / 86_400_000L;
+        return days <= 1 ? "último día" : "quedan " + days + " días";
+    }
+
+    /** {x, y, w, h} of the delete card, in the middle of the section. */
+    private int[] deleteCard() {
+        int cw = Math.min(270, w - 12);
+        return new int[]{x + (w - cw) / 2, y + (h - 100) / 2, cw, 100};
+    }
+
+    private static final int CARD_BTN = 76;
+
+    @Override
+    public void renderOverlay(DrawContext c, int mouseX, int mouseY, float delta) {
+        if (deleting == null) {
+            return;
+        }
+        int[] r = deleteCard();
+        c.getMatrices().push();
+        c.getMatrices().translate(0, 0, 400);
+        c.fill(x, y, x + w, y + h, Theme.withAlpha(0, 0x90));
+        Theme.box(c, r[0], r[1], r[2], r[3], Theme.R_PANEL, Theme.withAlpha(Theme.BASE, 0xF8), Theme.withAlpha(Theme.DANGER, 0xC0));
+        int ty = r[1] + 9;
+        for (var l : tr.wrapLines(net.minecraft.text.Text.literal("¿Estás seguro que quieres eliminar el evento?"), r[2] - 16)) {
+            c.drawText(tr, l, r[0] + (r[2] - tr.getWidth(l)) / 2, ty, Theme.BRIGHT, false);
+            ty += 10;
+        }
+        String name = tr.trimToWidth("«" + deleting.title() + "»", r[2] - 16);
+        c.drawText(tr, name, r[0] + (r[2] - tr.getWidth(name)) / 2, ty + 2, Theme.ACCENT, false);
+        ty += 15;
+        for (var l : tr.wrapLines(net.minecraft.text.Text.literal("Queda " + Events.TRASH_DAYS
+                + " días en la Papelera. Si lo recuperas, conserva a los interesados."), r[2] - 16)) {
+            c.drawText(tr, l, r[0] + (r[2] - tr.getWidth(l)) / 2, ty, Theme.MUTED, false);
+            ty += 10;
+        }
+        int by = r[1] + r[3] - 22;
+        int no = r[0] + r[2] / 2 - CARD_BTN - 4;
+        int yes = r[0] + r[2] / 2 + 4;
+        boolean row = mouseY >= by && mouseY < by + 16;
+        Theme.relief(c, tr, no, by, CARD_BTN, 16, "Cancelar", Theme.btn("neutral"), row && mouseX >= no && mouseX < no + CARD_BTN);
+        Theme.relief(c, tr, yes, by, CARD_BTN, 16, "Eliminar", Theme.DANGER, row && mouseX >= yes && mouseX < yes + CARD_BTN);
+        c.getMatrices().pop();
+    }
+
+    @Override
+    public boolean overlayClicked(double mx, double my, int button) {
+        if (deleting == null) {
+            return false;
+        }
+        int[] r = deleteCard();
+        int by = r[1] + r[3] - 22;
+        int yes = r[0] + r[2] / 2 + 4;
+        if (button == 0 && mx >= yes && mx < yes + CARD_BTN && my >= by && my < by + 16) {
+            if (Events.delete(deleting.id())) {
+                status("Evento eliminado. Puedes recuperarlo en Papelera.", Theme.MUTED);
+                openId = -1;
+            } else {
+                status("Sin conexión con Amigos.", Theme.DANGER);
+            }
+        }
+        // Cancelar, or any other click: only closes the card.
+        deleting = null;
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        if (deleting != null && key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            deleting = null;
+            return true;
+        }
+        return false;
     }
 
     private static String countdown(long ms) {
@@ -590,7 +735,7 @@ public class EventsSection extends Section {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double amount) {
-        if (tab != 1 && mx >= x && mx < x + w && my >= y && my < y + h) {
+        if (tab != PROPOSE && mx >= x && mx < x + w && my >= y && my < y + h) {
             if (openId >= 0) {
                 detailScroll = Math.max(0, detailScroll - (int) Math.signum(amount) * 2);
             } else {
@@ -608,6 +753,10 @@ public class EventsSection extends Section {
         if (n != null && n != shownNotice && n.at() >= sentAt - 1000L && System.currentTimeMillis() - n.at() < 8000L) {
             shownNotice = n;
             status(n.text(), n.error() ? Theme.DANGER : Theme.SUCCESS);
+        }
+        if (!shownPages.equals(pages())) {
+            // The trash got its first event, or you are an admin.
+            screen.relayout();
         }
         // The list is asked when the section opens and after every change; refresh now and then.
         if (System.currentTimeMillis() / 1000 % 60 == 0) {

@@ -308,6 +308,21 @@ public final class PokeShares {
         save();
     }
 
+    /** The message was deleted from the history: its card is deleted too. */
+    public static void remove(ChatEntry e) {
+        synchronized (PokeShares.class) {
+            load();
+            String k = key(e);
+            PARSED.remove(k);
+            ITEMS.remove(k);
+            if (CARDS.remove(k) == null) {
+                return;
+            }
+            version++;
+        }
+        save();
+    }
+
     private static void add(ChatEntry e, JsonObject card) {
         synchronized (PokeShares.class) {
             load();

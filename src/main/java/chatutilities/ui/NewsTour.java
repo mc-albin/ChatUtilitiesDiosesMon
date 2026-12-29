@@ -22,34 +22,26 @@ public final class NewsTour {
     }
 
     private static final List<Step> STEPS = List.of(
-            new Step(null, -1, null, "Configuración nueva",
-                    "Los ajustes están ordenados en secciones, cada uno con su explicación. "
-                            + "Escribe en el buscador de arriba para encontrar cualquiera. Se abre con el engranaje del panel."),
-            new Step(null, -1, null, "Tus ajustes en otro equipo",
-                    "En Configuración, Copia, guarda tus ajustes en tu cuenta de Amigos o en un archivo. "
-                            + "En el archivo eliges si van tus chats y con qué personas. Al cargarlo no se borra ninguno."),
-            new Step("chat", -1, "body", "GIFs sin esperas",
-                    "Los GIFs se descargan al llegar y quedan guardados, así que se ven al momento. "
-                            + "El marcador que tienen al lado los guarda en tus favoritos."),
-            new Step("chat", -1, "body", "Responder en grupos",
-                    "En los grupos, haz doble clic en un mensaje para responderlo, igual que en privados."),
-            new Step(null, -1, null, "Todos los legendarios",
-                    "Verás una tarjeta por cada legendario que haya. Los de tu mundo salen arriba, "
-                            + "del más cercano al más lejano, con la distancia en grande."),
-            new Step(null, -1, null, "Avisos cortos",
-                    "Un aviso breve te dice quién te pagó, si tu equipo se curó, qué se reparó o cuánto debes esperar. "
-                            + "Cada uno se apaga en Configuración, Avisos."),
-            new Step("amigos", -1, "body", "En el lobby",
-                    "Mientras estás en un lobby no salen avisos ni sonidos. "
-                            + "Tus amigos con el mod ven en qué lobby estás, y tú en cuál están ellos."),
-            new Step(null, -1, null, "Pwarps en la rueda",
-                    "Al agregar un pwarp escribes el nick del dueño y el nombre del pwarp. "
-                            + "Con el nick puesto, te mostramos los que tiene."),
-            new Step("protections", -1, "body", "Protecciones más cómodas",
-                    "Un clic en cualquier parte de la tarjeta te lleva allí. "
-                            + "Para cambiar íconos, nombres u orden, pulsa Editar."),
-            new Step(null, -1, null, "¡Feliz Navidad!",
-                    "Hasta el 6 de enero el panel trae adornos con luces. Se quitan en Configuración, Apariencia."));
+            new Step("events", -1, "body", "Imágenes en grande",
+                    "Haz clic en la imagen de un evento para verla en toda la pantalla. "
+                            + "Acércala con la rueda y muévela arrastrando."),
+            new Step("events", -1, "body", "La hora de tu país",
+                    "La hora de cada evento sale en la tuya. "
+                            + "Al abrirlo ves también a qué hora es en otros países."),
+            new Step("events", -1, "body", "Papelera de eventos",
+                    "Antes de eliminar un evento te pedimos confirmación. "
+                            + "Si te equivocas, tienes 7 días para recuperarlo con sus interesados."),
+            new Step("events", -1, "body", "Aviso de evento en vivo",
+                    "Cuando un evento aprobado está en marcha te llega un aviso, aunque no hayas marcado Me interesa."),
+            new Step("chat", -1, "body", "Responder a un GIF",
+                    "Haz doble clic en un GIF para responderlo, aunque sea antiguo. También puedes responder con un GIF."),
+            new Step("chat", -1, "body", "Borrar mensajes",
+                    "Clic derecho en un mensaje o GIF para borrarlo de tu historial. Los demás lo siguen viendo."),
+            new Step(null, -1, null, "Legendarios en los menús",
+                    "Las tarjetas de legendarios siguen en pantalla cuando abres el chat o cualquier menú."),
+            new Step(null, -1, null, "Más comandos rápidos",
+                    "Spawn, warps, TP aleatorio, gimnasios, tesoros, kits y otros. "
+                            + "Empiezan apagados: elige los tuyos en Configuración, o ponlos en la rueda."));
 
     private static final int BOX_W = 230;
     private static final Identifier ICON = Identifier.of(ChatUtilitiesCore.MOD_ID, "icon.png");

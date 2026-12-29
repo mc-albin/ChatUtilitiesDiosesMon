@@ -53,7 +53,8 @@ final class GroupsPane {
     private int formTop;
     private int formRows;
     private int formCount;
-    private String draft = "";
+    /** Typed and not sent, by group. */
+    private final java.util.Map<Long, String> drafts = new java.util.HashMap<>();
     private String nameDraft = "";
     /** Owner editing the open group's name in the header. */
     private boolean renaming;
@@ -61,7 +62,27 @@ final class GroupsPane {
     private final Set<String> picked = new LinkedHashSet<>();
     private boolean focusPending;
     /** Message being answered in the open group, or null. */
-    private ChatEntry replyTo;
+    private ChatEntry replyTo() {
+        return chatutilities.core.chat.Replies.replyTo("grp:" + selected);
+    }
+
+    private void answer(ChatEntry e) {
+        chatutilities.core.chat.Replies.setReplyTo("grp:" + selected, e);
+        focusPending = e != null;
+        owner.screen.relayout();
+    }
+
+    /** Deletes a message from this computer; the others keep theirs. */
+    private void deleteMessage(ChatEntry e) {
+        boolean bar = replyTo() == e;
+        Groups.remove(e);
+        chatutilities.core.chat.Replies.forget(e);
+        chatutilities.core.pokemon.PokeShares.remove(e);
+        if (bar) {
+            owner.screen.relayout();
+        }
+    }
+
     /** Lines of the quote in the reply bar, for the width {@link #replyW}. */
     private java.util.List<net.minecraft.text.OrderedText> replyLines = java.util.List.of();
     private ChatEntry replyLinesOf;
@@ -69,8 +90,15 @@ final class GroupsPane {
 
     /** Height of the reply bar: the name line plus the whole quote. */
     private int replyH(net.minecraft.client.font.TextRenderer tr, int rw) {
+        ChatEntry replyTo = replyTo();
         if (replyTo == null) {
             return 0;
+        }
+        if (chatutilities.core.pokemon.PokeShares.gifOf(replyTo) != null) {
+            replyLines = List.of();
+            replyLinesOf = replyTo;
+            replyW = rw;
+            return 16 + chatutilities.ui.widget.BubbleListView.QUOTE_GIF_H;
         }
         if (replyLinesOf != replyTo || replyW != rw) {
             replyLinesOf = replyTo;
@@ -227,7 +255,7 @@ final class GroupsPane {
                 owner.status("Saliste del grupo «" + g.name() + "».", Theme.MUTED);
             })).tooltip("Salir del grupo");
         }
-        int bar = replyTo != null ? replyH(tr, rw) + 4 : 0;
+        int bar = replyTo() != null ? replyH(tr, rw) + 4 : 0;
         list.setBounds(rx, y + HEAD_H + 4, rw, h - HEAD_H - 4 - INPUT_H - 6 - bar);
         int share = (INPUT_H + 4) * 2;
         int em = INPUT_H + 4;
@@ -245,10 +273,10 @@ final class GroupsPane {
         }
         owner.emojiButton(rx + rw - 62 - share - em, y + h - INPUT_H, INPUT_H, () -> input);
         input.setMaxLength(256);
-        input.setText(draft);
-        input.setChangedListener(s -> draft = s);
+        input.setText(drafts.getOrDefault(g.id(), ""));
+        input.setChangedListener(s -> drafts.put(g.id(), s));
         owner.add(new UiButton(rx + rw - 62 - INPUT_H * 2 - 4, y + h - INPUT_H, INPUT_H, INPUT_H, "", UiButton.Style.NORMAL,
-                () -> sharePokemon(g)).icon(chatutilities.core.pokemon.PokeReader.item("cobblemon:poke_ball"))
+                () -> sharePokemon(g)).icon(chatutilities.ui.Art.of("pokemon"))
                 .tooltip("Compartir un Pokémon"));
         owner.add(new UiButton(rx + rw - 62 - INPUT_H, y + h - INPUT_H, INPUT_H, INPUT_H, "", UiButton.Style.NORMAL,
                 () -> shareItem(g)).icon(new net.minecraft.item.ItemStack(net.minecraft.item.Items.CHEST))
@@ -264,11 +292,14 @@ final class GroupsPane {
             owner.status("Ese enlace no es un GIF permitido.", Theme.WARN);
             return false;
         }
-        if (!Groups.send(g.id(), "", gif)) {
+        if (!Groups.send(g.id(), "", gif, replyTo())) {
             owner.status("Sin conexi\u00f3n con Amigos.", Theme.DANGER);
             return false;
         }
         chatutilities.core.gif.GifSaved.sent(chatutilities.core.pokemon.PokeShares.gifUrl(gif));
+        if (replyTo() != null) {
+            answer(null);
+        }
         return true;
     }
 
@@ -355,15 +386,14 @@ final class GroupsPane {
             owner.status(java.util.Objects.requireNonNullElse(chatutilities.core.gif.GifLinks.refusal(text), "Ese enlace no se puede mandar."), Theme.WARN);
             return;
         }
-        if (!Groups.send(g.id(), text, null, replyTo)) {
+        if (!Groups.send(g.id(), text, null, replyTo())) {
             owner.status("Sin conexión con Amigos.", Theme.DANGER);
             return;
         }
         input.setText("");
         list.toBottom();
-        if (replyTo != null) {
-            replyTo = null;
-            owner.screen.relayout();
+        if (replyTo() != null) {
+            answer(null);
         }
     }
 
@@ -445,6 +475,7 @@ final class GroupsPane {
                 if (!renaming) {
                     renderMembers(c, g, rx, mouseX, mouseY);
                 }
+                ChatEntry replyTo = replyTo();
                 if (replyTo != null) {
                     // Bar over the message box: who is being answered, and ✕ to stop.
                     int rh = replyH(tr, rw);
@@ -452,6 +483,10 @@ final class GroupsPane {
                     Theme.round(c, rx, by, rw, rh, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xC0));
                     c.fill(rx, by + 2, rx + 2, by + rh - 2, Theme.ACCENT);
                     c.drawText(tr, tr.trimToWidth("Respondiendo a " + replyTo.sender(), rw - 24), rx + 6, by + 3, Theme.ACCENT, false);
+                    String gif = chatutilities.core.pokemon.PokeShares.gifOf(replyTo);
+                    if (gif != null) {
+                        chatutilities.ui.widget.BubbleListView.drawQuoteGif(c, tr, gif, rx + 6, by + 13);
+                    }
                     int ql = by + 12;
                     for (net.minecraft.text.OrderedText l : replyLines) {
                         c.drawText(tr, l, rx + 6, ql, Theme.MUTED, false);
@@ -697,9 +732,7 @@ final class GroupsPane {
                     return true;
                 }
                 selected = all.get(i).id();
-                replyTo = null;
                 mode = Mode.CHAT;
-                draft = "";
                 list.toBottom();
                 owner.screen.relayout();
                 return true;
@@ -751,12 +784,11 @@ final class GroupsPane {
                 return true;
             }
         }
-        if (replyTo != null && button == 0) {
+        if (replyTo() != null && button == 0) {
             int rh = replyH(net.minecraft.client.MinecraftClient.getInstance().textRenderer, rw);
             int by = y + h - INPUT_H - 4 - rh;
             if (mx >= rx + rw - 14 && mx < rx + rw && my >= by && my < by + rh) {
-                replyTo = null;
-                owner.screen.relayout();
+                answer(null);
                 return true;
             }
         }
@@ -773,17 +805,7 @@ final class GroupsPane {
         if (button == 0) {
             ChatEntry r = list.replyAt(mx, my);
             if (r != null) {
-                replyTo = r;
-                owner.screen.relayout();
-                return true;
-            }
-        }
-        if (button == 1) {
-            ChatEntry gc = list.cardAt(mx, my);
-            String saved = gc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(gc);
-            if (saved != null) {
-                boolean fav = chatutilities.core.gif.GifSaved.toggleFavourite(saved);
-                owner.status(fav ? "GIF guardado en Favoritos." : "GIF quitado de Favoritos.", Theme.MUTED);
+                answer(r);
                 return true;
             }
         }
@@ -791,10 +813,9 @@ final class GroupsPane {
             ChatEntry pc = list.cardAt(mx, my);
             String gifUrl = pc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(pc);
             if (gifUrl != null) {
+                // A double click answers it, below.
                 chatutilities.core.gif.Gifs.tap(gifUrl);
-                return true;
-            }
-            if (pc != null) {
+            } else if (pc != null) {
                 var mc = net.minecraft.client.MinecraftClient.getInstance();
                 String from = pc.fromMe() ? "" : pc.sender();
                 chatutilities.core.pokemon.PokeCard card = chatutilities.core.pokemon.PokeShares.of(pc);
@@ -815,8 +836,7 @@ final class GroupsPane {
             long now = System.currentTimeMillis();
             if (e != null && e == lastClicked && now - lastClickAt < 350L && chatutilities.core.chat.Replies.canReply(e)) {
                 lastClicked = null;
-                replyTo = e;
-                owner.screen.relayout();
+                answer(e);
                 return true;
             }
             lastClicked = e;
@@ -830,7 +850,7 @@ final class GroupsPane {
             }
             ChatEntry m = list.entryAt(mx, my);
             if (m != null) {
-                owner.openMessageMenu(m, mx, my);
+                owner.openMessageMenu(m, mx, my, () -> answer(m), () -> deleteMessage(m));
                 return true;
             }
         }

@@ -439,6 +439,7 @@ public final class ChatUtilitiesCore {
         chatutilities.core.profile.ScanStats.tick(MinecraftClient.getInstance());
         if (++saveTicks >= 1200) {
             saveTicks = 0;
+            chatutilities.core.commands.ServerCommands.logOnce();
             if (LOG.takeDirty() && registries != null) {
                 ChatHistoryStore.save(LOG, registries);
             }

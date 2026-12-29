@@ -743,6 +743,7 @@ public final class FriendsService {
                 String title = s(m, "title");
                 mc.execute(() -> chatutilities.core.events.Events.onNew(by, title));
             }
+            case "event.upd" -> mc.execute(chatutilities.core.events.Events::onChanged);
             case "event.pending" -> {
                 String by = s(m, "by");
                 String title = s(m, "title");

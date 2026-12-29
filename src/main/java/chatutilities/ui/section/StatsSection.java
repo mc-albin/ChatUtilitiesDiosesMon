@@ -55,7 +55,7 @@ public class StatsSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.CLOCK);
+        return chatutilities.ui.Art.of("estadisticas");
     }
 
     @Override
@@ -191,7 +191,7 @@ public class StatsSection extends Section {
         boolean loading = ServerLookups.topLoading(now);
         boolean match = data != null && data.currency().equals(currency.id) && data.page() == page;
         if (!match) {
-            c.drawText(tr, loading ? "Cargando ranking…" : "Pulsa ↻ para cargar el ranking.", x + 4, top + 6,
+            c.drawText(tr, loading ? "Cargando ranking…" : "Pulsa el botón de actualizar para cargar el ranking.", x + 4, top + 6,
                     Theme.FAINT, false);
             return;
         }

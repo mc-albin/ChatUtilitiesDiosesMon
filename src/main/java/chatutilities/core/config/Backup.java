@@ -49,7 +49,7 @@ public final class Backup {
     private static final long MAX_FILE = 60L * 1024 * 1024;
     /** Stay on this computer: the server address, coordinates, other players' data and what was already seen. */
     static final Set<String> LOCAL = Set.of("friendsServer", "protList", "scans", "eggsWaiting", "seenNews",
-            "seenEvents", "welcomeShown", "lastSection");
+            "seenEvents", "toldEvents", "welcomeShown", "lastSection");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss");
     private static final DateTimeFormatter SHOWN =
             DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("es"));

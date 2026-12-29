@@ -49,9 +49,20 @@ public class BubbleListView {
     private static final int GIF_PH_H = 34;
     private static final int GIF_WAIT_H = 90;
 
-    /** Quote plate: the name line and every line of the quoted text. */
-    private static int quoteH(List<OrderedText> lines) {
-        return 13 + Math.max(1, lines.size()) * 9;
+    /** Quote plate: the name line and every line of the quoted text, or the GIF in small. */
+    private static int quoteH(chatutilities.core.chat.Replies.Quote q, List<OrderedText> lines) {
+        return q.gif() != null ? 14 + QUOTE_GIF_H + 2 : 13 + Math.max(1, lines.size()) * 9;
+    }
+
+    /** Room of an answered GIF in its quote. */
+    public static final int QUOTE_GIF_W = 56;
+    public static final int QUOTE_GIF_H = 30;
+
+    /** An answered GIF in small, at the left of its room. */
+    public static void drawQuoteGif(DrawContext c, TextRenderer tr, String url, int gx, int gy) {
+        int[] s = gifSize(url);
+        int gw = Math.max(24, Math.min(QUOTE_GIF_W, Math.round(s[0] * (float) QUOTE_GIF_H / Math.max(1, s[1]))));
+        drawGif(c, tr, url, gx, gy, gw, QUOTE_GIF_H, false);
     }
     private static final int CARD_W = 150;
     private static final int CARD_H = 30;
@@ -185,14 +196,14 @@ public class BubbleListView {
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
                 List<OrderedText> qt = List.of();
                 if (q != null) {
-                    qt = chatutilities.core.chat.Replies.wrap(tr,
+                    qt = q.gif() != null ? List.of() : chatutilities.core.chat.Replies.wrap(tr,
                             Text.literal(chatutilities.core.chat.Replies.preview(q.body(), 1000)), maxText - 8);
-                    int qw = tr.getWidth(q.sender());
+                    int qw = Math.max(tr.getWidth(q.sender()), q.gif() != null ? QUOTE_GIF_W : 0);
                     for (OrderedText l : qt) {
                         qw = Math.max(qw, tr.getWidth(l));
                     }
                     lw = Math.max(lw, qw + 8);
-                    bh += quoteH(qt) + 2;
+                    bh += quoteH(q, qt) + 2;
                 }
                 out.add(new Bubble(e, mine, e.peer(), lines, lw + PAD * 2, time, bh, q, qt, card, item, day, gif,
                         gs == null ? 0 : gs[0], gs == null ? 0 : gs[1]));
@@ -312,10 +323,13 @@ public class BubbleListView {
         if (b.quote() != null) {
             // The answered message, inside the bubble like WhatsApp: a darker plate with a gold bar.
             int qw = b.width() - PAD * 2;
-            int qh = quoteH(b.quoteText());
+            int qh = quoteH(b.quote(), b.quoteText());
             Theme.round(c, bx + PAD, ty, qw, qh, 3, Theme.withAlpha(0x000000, 0x55));
             c.fill(bx + PAD, ty, bx + PAD + 2, ty + qh, Theme.ACCENT);
             c.drawText(tr, b.quote().sender(), bx + PAD + 5, ty + 2, Theme.ACCENT, false);
+            if (b.quote().gif() != null) {
+                drawQuoteGif(c, tr, b.quote().gif(), bx + PAD + 5, ty + 13);
+            }
             int ql = ty + 12;
             for (OrderedText l : b.quoteText()) {
                 c.drawText(tr, l, bx + PAD + 5, ql, Theme.MUTED, false);

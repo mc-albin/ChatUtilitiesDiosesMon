@@ -76,7 +76,7 @@ public class ProtectionsSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.SHIELD);
+        return chatutilities.ui.Art.of("protecciones");
     }
 
     @Override
@@ -201,7 +201,7 @@ public class ProtectionsSection extends Section {
     }
 
     private static ItemStack iconOf(Protections.Entry e) {
-        return IconPickerScreen.icon(iconKey(e.id()), new ItemStack(e.owner() ? Items.GOLDEN_HELMET : Items.SHIELD));
+        return IconPickerScreen.icon(iconKey(e.id()), e.owner() ? new ItemStack(Items.GOLDEN_HELMET) : chatutilities.ui.Art.of("protecciones"));
     }
 
     // ---- categories ----
@@ -605,7 +605,7 @@ public class ProtectionsSection extends Section {
         if (onIcon) {
             Theme.box(c, cx + 3, cy + 3, 20, 20, 3, Theme.SELECT, Theme.withAlpha(Theme.ACCENT, 0xC0));
         }
-        c.drawItem(iconOf(e), cx + 5, cy + 5);
+        chatutilities.ui.Art.draw(c, iconOf(e), cx + 5, cy + 5);
         String al = alias(e.id());
         String title = tr.trimToWidth(al.isEmpty() ? e.id() : al, cw - 44);
         c.drawText(tr, title, cx + 25, cy + 5, picked ? Theme.ACCENT : hover ? Theme.BRIGHT : Theme.TEXT, false);
@@ -648,7 +648,7 @@ public class ProtectionsSection extends Section {
         Theme.box(c, x, top, w, bottom - top, Theme.R_CARD, Theme.CARD, Theme.BORDER);
         // Header: icon on a soft plate, alias in bold (or the id), the id beside it, then size and date.
         Theme.box(c, x + 8, top + 8, 28, 28, Theme.R_SMALL, Theme.SELECT, Theme.withAlpha(Theme.ACCENT, 0x80));
-        c.drawItem(IconPickerScreen.icon(iconKey(in.name()), new ItemStack(Items.SHIELD)), x + 14, top + 14);
+        chatutilities.ui.Art.draw(c, IconPickerScreen.icon(iconKey(in.name()), chatutilities.ui.Art.of("protecciones")), x + 14, top + 14);
         String al = alias(in.name());
         net.minecraft.text.Text title = net.minecraft.text.Text.literal(al.isEmpty() ? in.name() : al)
                 .formatted(net.minecraft.util.Formatting.BOLD);

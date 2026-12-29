@@ -74,7 +74,7 @@ public class FriendsSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.POPPY);
+        return chatutilities.ui.Art.of("amigos");
     }
 
     @Override

@@ -42,12 +42,16 @@ public class MessageListView {
     }
     /** True for the small quote line drawn above an answered message. */
     private final List<Boolean> quoteLines = new ArrayList<>();
-    /** 1 on the first of the two rows of a Pokémon card, 2 on the second, 0 elsewhere. */
+    /**
+     * 1 on the first of the two rows of a Pokémon card, 2 on the second, 0 elsewhere; -1, -2, -3 on the
+     * rows of a quoted GIF.
+     */
     private final List<Integer> cardRows = new ArrayList<>();
     /** Cards drawn in the last frame: x, y, w, h, and their message. */
     private final List<int[]> cardRects = new ArrayList<>();
     /** Rows above this mark hold a GIF (GIF_ROW + 1 is its first row). */
     private static final int GIF_ROW = 100;
+    private static final int QUOTE_GIF_ROWS = 3;
     private final List<ChatEntry> cardEntries = new ArrayList<>();
     private static final int CARD_W = 180;
     /** "↩" button of the hovered message: x, y, w, h, and its entry. */
@@ -210,6 +214,18 @@ public class MessageListView {
                 chatutilities.core.chat.Replies.Quote q = chatutilities.core.chat.Replies.of(e);
                 if (q != null) {
                     String head = "\u21a9 " + q.sender() + ": ";
+                    if (q.gif() != null) {
+                        // The name line, then the rows where the GIF is drawn in small.
+                        for (int r = 0; r <= QUOTE_GIF_ROWS; r++) {
+                            lines.add(r == 0 ? Text.literal(head).withColor(Theme.ACCENT).asOrderedText() : OrderedText.EMPTY);
+                            colors.add(Theme.typeColor(e.type()));
+                            lineEntries.add(e);
+                            nameSpans.add(null);
+                            markSpans.add(null);
+                            quoteLines.add(true);
+                            cardRows.add(-r);
+                        }
+                    } else {
                     Text quote = Text.literal(head).withColor(Theme.ACCENT).append(
                             Text.literal(chatutilities.core.chat.Replies.preview(q.body(), 1000)).withColor(Theme.DIM));
                     for (OrderedText ql : chatutilities.core.chat.Replies.wrap(tr, quote, textWidth - 4)) {
@@ -220,6 +236,7 @@ public class MessageListView {
                         markSpans.add(null);
                         quoteLines.add(true);
                         cardRows.add(0);
+                    }
                     }
                 }
                 boolean first = true;
@@ -361,6 +378,11 @@ public class MessageListView {
                 // Quote of an answered message: indented, with its own thin bar.
                 c.fill(x + 8, ly + 1, x + 9, ly + LINE - 1, Theme.withAlpha(Theme.ACCENT, 0xAA));
                 c.drawText(tr, lines.get(i), x + 12, ly + 1, Theme.DIM, false);
+                chatutilities.core.chat.Replies.Quote q = row < 0 && (row == -1 || i == start)
+                        ? chatutilities.core.chat.Replies.of(lineEntries.get(i)) : null;
+                if (q != null && q.gif() != null) {
+                    BubbleListView.drawQuoteGif(c, tr, q.gif(), x + 12, ly + (row + 1) * LINE);
+                }
                 ly += LINE;
                 continue;
             }
@@ -375,7 +397,8 @@ public class MessageListView {
             if (mark != null) {
                 chatutilities.ui.section.ChatSection.drawModMark(c, x + 8 + mark[1] + 2, ly, Boolean.TRUE);
             }
-            boolean firstOfEntry = i == 0 || lineEntries.get(i - 1) != lineEntries.get(i) || quoteLines.get(i - 1);
+            // A card's name is on its second row.
+            boolean firstOfEntry = i == 0 || row == 2 || lineEntries.get(i - 1) != lineEntries.get(i) || quoteLines.get(i - 1);
             if (hoverEntry != null && lineEntries.get(i) == hoverEntry && firstOfEntry
                     && chatutilities.core.chat.Replies.canReply(hoverEntry)) {
                 int bx = x + w - 20;
@@ -406,7 +429,7 @@ public class MessageListView {
         if (card == null) {
             net.minecraft.item.ItemStack s = chatutilities.core.pokemon.PokeShares.itemOf(e);
             if (s != null) {
-                int cw = Math.max(110, Math.min(CARD_W, x + w - 10 - cx));
+                int cw = Math.max(110, Math.min(CARD_W, x + w - 24 - cx));
                 int ch = LINE * 3 - 1;
                 boolean hover = mx >= cx && mx < cx + cw && my >= cy && my < cy + ch;
                 drawItemPlate(c, tr, s, cx, cy, cw, ch, hover);
@@ -415,7 +438,7 @@ public class MessageListView {
             }
             return;
         }
-        int cw = Math.max(110, Math.min(CARD_W, x + w - 10 - cx));
+        int cw = Math.max(110, Math.min(CARD_W, x + w - 24 - cx));
         int ch = LINE * 3 - 1;
         boolean hover = mx >= cx && mx < cx + cw && my >= cy && my < cy + ch;
         int accent = card.shiny() ? 0xFFFFD54F : card.legendary() ? 0xFFC084FC : Theme.ACCENT;

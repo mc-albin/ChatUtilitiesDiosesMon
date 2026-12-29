@@ -65,7 +65,6 @@ public class MainPanelScreen extends ScaledScreen {
     /** Inner padding of a dock, the rounded plate that holds a group of buttons. */
     private static final int PAD = 4;
     private static final int DOCK_GAP = 6;
-    private static final Identifier GEAR = Identifier.of(ChatUtilitiesCore.MOD_ID, "textures/gui/gear.png");
 
     private static ItemStack item(String namespace, String path, Item fallback) {
         Item item = Registries.ITEM.get(Identifier.of(namespace, path));
@@ -78,24 +77,55 @@ public class MainPanelScreen extends ScaledScreen {
     }
 
     private static ItemStack icon(QuickCommand q) {
-        return switch (q) {
-            case POKEHEAL -> item("cobblemon", "healing_machine", Items.GLISTERING_MELON_SLICE);
-            case FEED -> new ItemStack(Items.COOKED_BEEF);
-            case REPAIR -> new ItemStack(Items.ANVIL);
-            case AFK -> new ItemStack(Items.RED_BED);
-            case PC -> item("cobblemon", "pc", Items.CHEST);
-            case GUARDERIA -> Icons.pasture();
-            case HEAL -> new ItemStack(Items.GOLDEN_APPLE);
-            case BACK -> new ItemStack(Items.RECOVERY_COMPASS);
-            case BAYAS -> item("cobblemon", "oran_berry", Items.SWEET_BERRIES);
-            case HATCH -> Icons.eggReady();
-            case GTS -> new ItemStack(Items.EMERALD);
-            case PV -> new ItemStack(Items.BUNDLE);
-            case ENDERCHEST -> new ItemStack(Items.ENDER_CHEST);
-            case DEXREWARDS -> item("cobblemon", "pokedex_red", Items.BOOK);
-            case CRIANZA -> item("cobblemon", "power_bracer", Items.GOLD_NUGGET);
-            case SIT -> new ItemStack(Items.OAK_STAIRS);
-            case TPACCEPT -> new ItemStack(Items.ENDER_PEARL);
+        return switch (q.id) {
+            case "pokeheal" -> Art.of("curar_pokemon");
+            case "feed" -> Art.of("comer");
+            case "repair" -> Art.of("reparar_todo");
+            case "afk" -> Art.of("modo_afk");
+            case "pc" -> Art.of("abrir_pc");
+            case "guarderia" -> Art.of("guarderia");
+            case "heal" -> Art.of("curarme");
+            case "back" -> Art.of("volver_atras");
+            case "bayas" -> Art.of("abrir_bayas");
+            case "hatch" -> Art.of("eclosionar");
+            case "gts" -> Art.of("abrir_gts");
+            case "pv" -> Art.of("mochila");
+            case "enderchest" -> Art.of("cofre_ender");
+            case "dexrewards" -> Art.of("recompensas_pokedex");
+            case "crianza" -> Art.of("crianza");
+            case "sit" -> Art.of("sentarse");
+            case "tpaccept" -> Art.of("aceptar_tp");
+            case "spawn" -> Art.of("ir_al_spawn");
+            case "rtp:casas" -> Art.of("tp_casas");
+            case "rtp:construcciones" -> Art.of("tp_construccion");
+            case "rtp:explorar" -> Art.of("tp_explorar");
+            case "clan" -> Art.of("menu_clan");
+            case "gimnasios" -> Art.of("gimnasios");
+            case "gymsalir" -> new ItemStack(Items.SPRUCE_DOOR);
+            case "torresalir" -> new ItemStack(Items.IRON_DOOR);
+            case "rey" -> Art.of("rey_de_la_pista");
+            case "pvp" -> Art.of("pvp");
+            case "tesoros" -> Art.of("tesoros");
+            case "medallero" -> Art.of("medallero");
+            case "kit" -> Art.of("kit_diario");
+            case "kits" -> Art.of("kits");
+            case "shop" -> Art.of("tienda");
+            case "hat" -> Art.of("usar_de_sombrero");
+            case "nv" -> net.minecraft.component.type.PotionContentsComponent.createStack(Items.POTION,
+                    net.minecraft.potion.Potions.NIGHT_VISION);
+            // Warps.
+            case "warp:centro" -> new ItemStack(Items.BELL);
+            case "warp:centropokemon" -> Art.of("curar_pokemon");
+            case "warp:crianza" -> Art.of("crianza");
+            case "warp:escuela" -> new ItemStack(Items.BOOKSHELF);
+            case "warp:gimnasios" -> Art.of("gimnasios");
+            case "warp:guarderia" -> Art.of("guarderia");
+            case "warp:laboratorio" -> new ItemStack(Items.BREWING_STAND);
+            case "warp:metro" -> new ItemStack(Items.MINECART);
+            case "warp:tejados" -> new ItemStack(Items.BRICK_STAIRS);
+            case "warp:tesoros" -> Art.of("tesoros");
+            case "warp:torrebatalla" -> new ItemStack(Items.DIAMOND_SWORD);
+            default -> Art.of("warp");
         };
     }
 
@@ -369,9 +399,10 @@ public class MainPanelScreen extends ScaledScreen {
 
     /** Every quick command in the player's order (turned off and missing ones included). */
     public static List<QuickCommand> orderedQuick() {
-        List<QuickCommand> out = new ArrayList<>(List.of(QuickCommand.values()));
+        List<QuickCommand> out = QuickCommand.values();
         List<String> order = ModConfig.get().quickOrder;
-        out.sort(java.util.Comparator.comparingInt(q -> rank(order, q.id, q.ordinal())));
+        List<QuickCommand> usual = List.copyOf(out);
+        out.sort(java.util.Comparator.comparingInt(q -> rank(order, q.id, usual.indexOf(q))));
         return out;
     }
 
@@ -440,7 +471,7 @@ public class MainPanelScreen extends ScaledScreen {
             ModConfig cfg = ModConfig.get();
             cfg.hideVanillaChat = !cfg.hideVanillaChat;
             ModConfig.save();
-        }).icon(new ItemStack(Items.OAK_SIGN)).tint(() -> ModConfig.get().hideVanillaChat ? Theme.DANGER : Theme.SUCCESS));
+        }).icon(Art.of("chat")).tint(() -> ModConfig.get().hideVanillaChat ? Theme.DANGER : Theme.SUCCESS));
     }
 
     @Override
@@ -486,24 +517,25 @@ public class MainPanelScreen extends ScaledScreen {
         refreshQuick();
 
         int bx = px + pw - 22;
-        addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "✕", UiButton.Style.NORMAL, this::close).tooltip("Cerrar"));
+        addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "", UiButton.Style.NORMAL, this::close)
+                .icon(Art.of("cerrar")).tooltip("Cerrar"));
         bx -= 20;
         addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "", UiButton.Style.NORMAL,
                 () -> client.setScreen(new ConfigScreen(this, ConfigScreen.Tab.GENERAL)))
-                .texture(GEAR).tooltip("Configuración"));
+                .icon(Art.of("configuracion")).tooltip("Configuración"));
         bx -= 20;
-        addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "⇄", UiButton.Style.NORMAL, () -> {
+        addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "", UiButton.Style.NORMAL, () -> {
             ModConfig c = ModConfig.get();
             c.panelLayout = c.panelLayout == 1 ? 0 : 1;
             ModConfig.save();
             clearAndInit();
-        }).tooltip(horizontal ? "Diseño horizontal\nClic: pasar al diseño lateral"
+        }).icon(Art.of(horizontal ? "diseno_horizontal" : "diseno_lateral")).tooltip(horizontal ? "Diseño horizontal\nClic: pasar al diseño lateral"
                 : "Diseño lateral\nClic: pasar al diseño horizontal"));
         bx -= 20;
-        addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "\u2726", UiButton.Style.NORMAL, () -> {
+        addDrawableChild(new UiButton(bx, bodyY + 3, 16, 16, "", UiButton.Style.NORMAL, () -> {
             tour = new NewsTour(this);
             tour.begin();
-        }).tooltip("Novedades\nClic: ver otra vez lo nuevo de esta versi\u00f3n"));
+        }).icon(Art.of("novedades")).tooltip("Novedades\nClic: ver otra vez lo nuevo de esta versi\u00f3n"));
 
         // Update available: an arrow outside the panel, just above the first tab (General), so it
         // does not sit in the middle of the header. With no room above the panel it stays in the header.
@@ -1289,7 +1321,7 @@ public class MainPanelScreen extends ScaledScreen {
                 int ix = (int) dragX - 8;
                 int iy = (int) dragY - 8;
                 Theme.box(c, ix - 3, iy - 3, 22, 22, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xE0), edge);
-                c.drawItem(icon, ix, iy);
+                Art.draw(c, icon, ix, iy);
             }
         }
         c.getMatrices().pop();
@@ -1388,9 +1420,8 @@ public class MainPanelScreen extends ScaledScreen {
             if (on) {
                 Theme.round(c, r[0], r[1], r[2], r[3], 2, Theme.withAlpha(Theme.ACCENT, 0x30));
             }
-            String a = "↻";
-            c.drawText(textRenderer, a, r[0] + (r[2] - textRenderer.getWidth(a)) / 2 + 1, r[1] + (r[3] - 8) / 2 + 1,
-                    on ? Theme.ACCENT : Theme.FAINT, false);
+            Icons.refresh(c, r[0] + (r[2] - Icons.REFRESH_SIZE) / 2, r[1] + (r[3] - Icons.REFRESH_SIZE) / 2,
+                    on ? Theme.ACCENT : Theme.FAINT);
         }
         for (int[] r : new int[][]{d.prev, d.next}) {
             if (r != null) {
@@ -1410,7 +1441,7 @@ public class MainPanelScreen extends ScaledScreen {
         drawBookmark(c, mouseX, mouseY);
         renderTabs(c, mouseX, mouseY, body);
         // Header: icon, title, thin line below.
-        c.drawItem(current.icon(), px + 6, bodyY + 3);
+        Art.draw(c, current.icon(), px + 6, bodyY + 3);
         int titleX = px + 26;
         int titleMax = updateButton != null && updateButton.visible ? updateButton.getX() - titleX - 6 : pw / 2;
         String title = textRenderer.trimToWidth(current.header(), Math.max(20, titleMax));

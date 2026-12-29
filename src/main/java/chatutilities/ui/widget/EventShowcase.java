@@ -12,13 +12,9 @@ import net.minecraft.text.OrderedText;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.LongConsumer;
 
 /**
@@ -27,7 +23,6 @@ import java.util.function.LongConsumer;
  * "Ver evento" opens it in Eventos; "Cerrar" (or ESC) moves on. Each event shows only once per player.
  */
 public final class EventShowcase {
-    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEEE dd/MM · HH:mm", new Locale("es"));
     private static final int[] CONFETTI = {0xFFE5484D, 0xFF2FB36B, 0xFFFFC94C, 0xFFFFFFFF, 0xFF5B9BFF, 0xFFFF7AC6};
     private static final int GOLD = 0xFFFFC94C;
     private static final int PIECES = 46;
@@ -38,6 +33,8 @@ public final class EventShowcase {
     private long shownAt;
     private int[] openBtn = new int[4];
     private int[] closeBtn = new int[4];
+    /** The picture on the card, when there is one to enlarge. */
+    private int[] pictureBox = new int[4];
 
     private EventShowcase(List<Events.Event> queue, LongConsumer open) {
         this.queue = queue;
@@ -146,6 +143,7 @@ public final class EventShowcase {
         int ph = bottom - top;
         EventImages.Picture p = EventImages.get(e.img());
         int pw = 0;
+        pictureBox = new int[4];
         if (!e.img().isEmpty()) {
             float ratio = p != null ? p.w() / (float) p.h() : 0.8f;
             pw = Math.max(60, Math.min(cw * 45 / 100, Math.round(ph * ratio)));
@@ -156,8 +154,10 @@ public final class EventShowcase {
                 int dw = Math.max(1, Math.round(p.w() * s));
                 int dh = Math.max(1, Math.round(p.h() * s));
                 c.drawTexture(p.id(), px + (pw - dw) / 2, top + (ph - dh) / 2, dw, dh, 0, 0, p.w(), p.h(), p.w(), p.h());
+                pictureBox = new int[]{px, top, pw, ph};
+                enlargeHint(c, tr, pictureBox, mx, my);
             } else {
-                c.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.FIREWORK_ROCKET), px + pw / 2 - 8, top + ph / 2 - 8);
+                chatutilities.ui.Art.draw(c, chatutilities.ui.Art.of("cohete"), px + pw / 2 - 8, top + ph / 2 - 8);
             }
             pw += 10;
         }
@@ -173,7 +173,7 @@ public final class EventShowcase {
             ty += 11;
         }
         ty += 3;
-        String when = Instant.ofEpochMilli(e.at()).atZone(ZoneId.systemDefault()).format(WHEN);
+        String when = chatutilities.core.events.EventTime.when(e.at()) + " (tu hora)";
         c.drawText(tr, tr.trimToWidth(when, tw), tx, ty, GOLD, false);
         ty += 11;
         String left = e.live(now) ? "● EN VIVO AHORA" : "Empieza " + countdown(e.at() - now);
@@ -261,6 +261,19 @@ public final class EventShowcase {
         return days == 1 ? "mañana" : "en " + days + " días";
     }
 
+    /** "Ampliar" over the foot of a picture under the mouse. */
+    public static void enlargeHint(DrawContext c, TextRenderer tr, int[] r, int mx, int my) {
+        if (!in(r, mx, my)) {
+            return;
+        }
+        String t = "Ampliar";
+        int tw = tr.getWidth(t) + 10;
+        int tx = r[0] + (r[2] - tw) / 2;
+        int ty = r[1] + r[3] - 17;
+        Theme.round(c, tx, ty, tw, 13, 6, Theme.withAlpha(0, 0xC0));
+        c.drawText(tr, t, tx + 5, ty + 3, 0xFFFFFFFF, false);
+    }
+
     private static boolean in(int[] r, int x, int y) {
         return x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
     }
@@ -286,6 +299,11 @@ public final class EventShowcase {
         }
         if (in(closeBtn, mx, my)) {
             return next();
+        }
+        if (in(pictureBox, mx, my)) {
+            var mc = net.minecraft.client.MinecraftClient.getInstance();
+            Events.Event e = queue.get(index);
+            mc.setScreen(new chatutilities.ui.ImageViewScreen(mc.currentScreen, e.img(), e.title()));
         }
         return true;
     }

@@ -42,21 +42,22 @@ import java.util.function.Predicate;
  */
 public class ConfigScreen extends ScaledScreen {
     public enum Tab {
-        GENERAL("General", "El panel, su tamaño y los íconos del mod.", Items.COMPASS),
-        CHAT("Chat", "Privados, clan, GIFs y la pestaña Servidor.", Items.WRITABLE_BOOK),
-        ALERTS("Avisos", "Qué sale en pantalla, cuánto dura y dónde.", Items.BELL),
-        SOUNDS("Sonidos", "Un sonido y un volumen para cada cosa.", Items.NOTE_BLOCK),
-        POKEMON("Pokémon", "Legendarios, crianza y tu equipo.", Items.EGG),
-        RAIDS("Raids y amigos", "Invitaciones, raids de amigos y tu estado.", Items.DIAMOND_SWORD),
-        QUICK("Accesos", "La rueda y los comandos rápidos.", Items.CLOCK),
-        THEME("Apariencia", "Colores del mod y adornos navideños.", Items.PAINTING),
-        BACKUP("Copia", "Lleva tus ajustes a otro equipo.", Items.CHEST);
+        GENERAL("General", "El panel, su tamaño y los íconos del mod.", "general"),
+        CHAT("Chat", "Privados, clan, GIFs y la pestaña Servidor.", "chat"),
+        ALERTS("Avisos", "Qué sale en pantalla, cuánto dura y dónde.", "avisos"),
+        SOUNDS("Sonidos", "Un sonido y un volumen para cada cosa.", "sonidos"),
+        POKEMON("Pokémon", "Legendarios, crianza y tu equipo.", "pokemon"),
+        RAIDS("Raids y amigos", "Invitaciones, raids de amigos y tu estado.", "raids_y_amigos"),
+        QUICK("Accesos", "La rueda y los comandos rápidos.", "accesos"),
+        THEME("Apariencia", "Colores del mod y adornos navideños.", "apariencia"),
+        BACKUP("Copia", "Lleva tus ajustes a otro equipo.", "copia");
 
         final String label;
         final String about;
-        final Item icon;
+        /** Name of its picture (see Art). */
+        final String icon;
 
-        Tab(String label, String about, Item icon) {
+        Tab(String label, String about, String icon) {
             this.label = label;
             this.about = about;
             this.icon = icon;
@@ -167,7 +168,7 @@ public class ConfigScreen extends ScaledScreen {
                 query = "";
                 scroll = 0;
                 clearAndInit();
-            }).icon(new ItemStack(t.icon)).tooltip(t.about)));
+            }).icon(Art.of(t.icon)).tooltip(t.about)));
             my += step;
         }
         search = addDrawableChild(new UiField(textRenderer, cx, py + 7, cw, 16, "Buscar un ajuste…"));
@@ -184,7 +185,7 @@ public class ConfigScreen extends ScaledScreen {
             } else {
                 Updater.checkNow();
             }
-        }));
+        }).icon(Art.of("buscar_version")));
         refreshUpdate();
         addDrawableChild(new UiButton(px + pw - 12 - 90, py + ph - 26, 90, 18, "Listo", UiButton.Style.ACCENT, this::close));
         rebuildRows();
@@ -648,19 +649,35 @@ public class ConfigScreen extends ScaledScreen {
                     capturingMod = false;
                     rebuildRows();
                 });
+        chatutilities.core.commands.Warps.fetch();
+        warpsSeen = chatutilities.core.commands.Warps.changes();
         head("Botones del panel");
+        List<QuickCommand> usual = new ArrayList<>(QuickCommand.fixed());
+        List<QuickCommand> random = new ArrayList<>(usual);
+        random.removeIf(q -> !q.isRtp());
+        usual.removeAll(random);
+        grid("Comandos rápidos", "En el panel, clic derecho y arrastra para ordenarlos.", 3, quickSwitches(usual));
+        grid("TP aleatorio", "Elige a qué tipo de lugar te lleva cada botón.", 3, quickSwitches(random));
+        grid("Warps", "Pon en el panel los que más uses. En la rueda, agrégalos con +.", 3, quickSwitches(QuickCommand.warps()));
+    }
+
+    /** Version of the warp list on screen; the server's may arrive after the list was built. */
+    private int warpsSeen;
+
+    /** One on/off button per command. */
+    private List<UiButton> quickSwitches(List<QuickCommand> commands) {
         List<UiButton> list = new ArrayList<>();
-        for (QuickCommand q : QuickCommand.values()) {
+        for (QuickCommand q : commands) {
             boolean missing = ServerCommands.support(q.literal()) == ServerCommands.Support.NO;
             boolean on = q.enabled();
-            UiButton b = new UiButton(0, 0, 60, 18, q.label, on && !missing ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
+            UiButton b = new UiButton(0, 0, 60, 18, q.shortLabel(), on && !missing ? UiButton.Style.SUCCESS : UiButton.Style.NORMAL, () -> {
                 q.setEnabled(!q.enabled());
                 changed();
             }).tooltip(missing ? "Este servidor no lo tiene" : on ? "Activado · clic para quitarlo" : "Desactivado · clic para ponerlo");
             b.active = !missing;
             list.add(b);
         }
-        grid("Comandos rápidos", "En el panel, clic derecho y arrastra para ordenarlos.", 3, list);
+        return list;
     }
 
     // ---- Apariencia ----
@@ -1013,7 +1030,7 @@ public class ConfigScreen extends ScaledScreen {
         updateButton.setStyle(UiButton.Style.NORMAL);
         switch (Updater.state()) {
             case CHECKING -> {
-                updateButton.setLabel("↻ Buscando…");
+                updateButton.setLabel("Buscando…");
                 updateButton.active = false;
             }
             case AVAILABLE -> {
@@ -1030,7 +1047,7 @@ public class ConfigScreen extends ScaledScreen {
                 updateButton.active = false;
             }
             case ERROR -> {
-                updateButton.setLabel("↻ Reintentar");
+                updateButton.setLabel("Reintentar");
                 updateButton.setStyle(UiButton.Style.DANGER);
             }
             case DISABLED -> {
@@ -1045,7 +1062,7 @@ public class ConfigScreen extends ScaledScreen {
                     updateButton.setLabel("✔ Al día");
                     updateButton.setStyle(UiButton.Style.SUCCESS);
                 } else {
-                    updateButton.setLabel("↻ Buscar versión");
+                    updateButton.setLabel("Buscar versión");
                 }
             }
         }
@@ -1055,6 +1072,9 @@ public class ConfigScreen extends ScaledScreen {
     @Override
     public void tick() {
         super.tick();
+        if (tab == Tab.QUICK && warpsSeen != chatutilities.core.commands.Warps.changes()) {
+            rebuildRows();
+        }
         refreshUpdate();
         Backup.Message m = Backup.message();
         Backup.Pending p = Backup.pending();

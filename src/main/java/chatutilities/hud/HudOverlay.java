@@ -617,9 +617,13 @@ public final class HudOverlay {
      */
     public static void renderLegends(DrawContext c) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.options.hudHidden || mc.currentScreen != null) {
+        if (mc.player == null || mc.options.hudHidden) {
             // No cards now: the server's own bars must be seen.
             chatutilities.core.legend.Legends.noneShown();
+            return;
+        }
+        if (mc.currentScreen instanceof chatutilities.ui.HudEditorScreen) {
+            // The editor draws its own sample card there; the server's bars stay as they were.
             return;
         }
         ModConfig cfg = ModConfig.get();
@@ -738,9 +742,8 @@ public final class HudOverlay {
         if (cfg.breedNotices && bn != null && now - bn.at() < window + 2_000L) {
             int[] r = breedRect(sw, sh);
             ItemStack icon = switch (bn.kind()) {
-                case HATCHED -> chatutilities.ui.Icons.eggReady();
-                case COLLECTED, READY_MANY -> chatutilities.ui.Icons.eggReady();
-                default -> chatutilities.ui.Icons.pasture();
+                case HATCHED, COLLECTED, READY_MANY -> chatutilities.ui.Art.of("eclosionar");
+                default -> chatutilities.ui.Art.of("guarderia");
             };
             long life = life(Layout.of(mc.textRenderer, bn.title(), bn.line(), toastW()), window);
             drawNotice(c, mc.textRenderer, r[0], r[1], toastW(), cfg.breedScale, Theme.ACCENT, bn.title(), bn.line(), "",
@@ -816,9 +819,9 @@ public final class HudOverlay {
         }
         boolean live = kind == chatutilities.core.Notices.Kind.LIVE;
         ItemStack icon = switch (kind) {
-            case LISTING -> new ItemStack(Items.EMERALD);
-            case EVENT -> new ItemStack(Items.FIREWORK_ROCKET);
-            default -> new ItemStack(Items.SHIELD);
+            case LISTING -> chatutilities.ui.Art.of("comercio");
+            case EVENT -> chatutilities.ui.Art.of("cohete");
+            default -> chatutilities.ui.Art.of("protecciones");
         };
         drawNotice(c, tr, r[0], r[1], toastW(), s, live ? TWITCH : kind == chatutilities.core.Notices.Kind.EVENT ? Theme.GOLD : Theme.ACCENT,
                 n.title(), n.line(), live ? chatutilities.core.live.Twitch.NAME : "", now - n.at(), life, live ? null : icon);
@@ -1018,7 +1021,7 @@ public final class HudOverlay {
         }
         String key = panelKey == null ? "H" : panelKey.getBoundKeyLocalizedText().getString();
         topLeftCard(c, tr, "⬇ v" + chatutilities.core.update.Updater.latestVersion(),
-                "Pulsa " + key, age, new ItemStack(Items.EMERALD));
+                "Pulsa " + key, age, chatutilities.ui.Art.of("buscar_version"));
     }
 
     /** Card that slides in from the left at the top-left corner and fades out (welcome, update). */
@@ -1040,7 +1043,7 @@ public final class HudOverlay {
         xmasCard(c, x, y, w, a);
         Theme.round(c, x + 3, y + 5, 2, h - 10, 1, Theme.withAlpha(Theme.ACCENT, a));
         if (alpha > 0.4f) {
-            c.drawItem(icon, x + 9, y + 7);
+            chatutilities.ui.Art.draw(c, icon, x + 9, y + 7);
         }
         if (a >= 30) {
             c.drawText(tr, title, x + 30, y + 6, Theme.withAlpha(Theme.ACCENT, a), false);
@@ -1083,7 +1086,7 @@ public final class HudOverlay {
         xmasCard(c, x, y, w, a);
         Theme.round(c, x + 3, y + 5, 2, h - 10, 1, Theme.withAlpha(Theme.ACCENT, a));
         if (alpha > 0.4f) {
-            c.drawItem(new ItemStack(Items.WRITABLE_BOOK), x + 9, y + 7);
+            chatutilities.ui.Art.draw(c, chatutilities.ui.Art.of("general"), x + 9, y + 7);
         }
         if (a >= 30) {
             c.drawText(tr, title, x + 30, y + 6, Theme.withAlpha(Theme.ACCENT, a), false);
@@ -1122,18 +1125,18 @@ public final class HudOverlay {
         Theme.round(c, x + 1, y + 2, w, h, h / 2, Theme.withAlpha(0, (int) (a * 0.3f)));
         Theme.box(c, x, y, w, h, h / 2, Theme.withAlpha(Theme.BASE, (int) (a * 0.9f)), Theme.withAlpha(accent, (int) (a * 0.6f)));
         if (alpha > 0.4f) {
-            c.drawItem(switch (q.kind()) {
-                case HATCH -> chatutilities.ui.Icons.eggReady();
+            chatutilities.ui.Art.draw(c, switch (q.kind()) {
+                case HATCH -> chatutilities.ui.Art.of("eclosionar");
                 case INFO -> new ItemStack(Items.BOOK);
-                case FEED -> new ItemStack(Items.COOKED_BEEF);
-                case PAID -> new ItemStack(Items.GOLD_INGOT);
-                case HEAL -> new ItemStack(Items.GOLDEN_APPLE);
-                case TEAM -> chatutilities.core.pokemon.PokeReader.item("cobblemon:poke_ball");
-                case REPAIR -> new ItemStack(Items.ANVIL);
+                case FEED -> chatutilities.ui.Art.of("comer");
+                case PAID -> chatutilities.ui.Art.of("pagos");
+                case HEAL -> chatutilities.ui.Art.of("curarme");
+                case TEAM -> chatutilities.ui.Art.of("curar_pokemon");
+                case REPAIR -> chatutilities.ui.Art.of("reparar_todo");
                 case WAIT -> new ItemStack(Items.CLOCK);
                 case NIGHT -> new ItemStack(Items.ENDER_EYE);
                 case NO -> new ItemStack(Items.BARRIER);
-                default -> new ItemStack(Items.RED_BED);
+                default -> chatutilities.ui.Art.of("modo_afk");
             }, x + 7, y + 3);
         }
         if (a >= 30) {
@@ -1530,7 +1533,7 @@ public final class HudOverlay {
                 float hs = Math.min(1f, an.headScale());
                 mm.translate(16 - 8 * hs, 16 - 8 * hs, 0);
                 mm.scale(hs, hs, 1f);
-                c.drawItem(icon, 0, 0);
+                chatutilities.ui.Art.draw(c, icon, 0, 0);
                 mm.pop();
             }
         } else {
@@ -1573,11 +1576,11 @@ public final class HudOverlay {
         xmasCard(c, 0, 0, w, a);
         Theme.round(c, 3, 7, 2, l.height() - 14, 1, Theme.withAlpha(accent, a));
         if (head != null && head.startsWith("#item:")) {
-            c.drawItem(head.endsWith("legend") ? pokemonIcon("suicune") : head.endsWith("egg") ? chatutilities.ui.Icons.eggReady()
-                    : head.endsWith("emerald") ? new ItemStack(Items.EMERALD)
-                    : head.endsWith("shield") ? new ItemStack(Items.SHIELD)
-                    : head.endsWith("firework_rocket") ? new ItemStack(Items.FIREWORK_ROCKET)
-                    : chatutilities.ui.Icons.pasture(), 8, 8);
+            chatutilities.ui.Art.draw(c, head.endsWith("legend") ? pokemonIcon("suicune") : head.endsWith("egg") ? chatutilities.ui.Art.of("eclosionar")
+                    : head.endsWith("emerald") ? chatutilities.ui.Art.of("comercio")
+                    : head.endsWith("shield") ? chatutilities.ui.Art.of("protecciones")
+                    : head.endsWith("firework_rocket") ? chatutilities.ui.Art.of("cohete")
+                    : chatutilities.ui.Art.of("guarderia"), 8, 8);
         } else {
             drawHead(c, head, 16, 16, 16, 1f, alpha);
         }

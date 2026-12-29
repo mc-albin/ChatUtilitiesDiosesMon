@@ -86,14 +86,14 @@ public class ChatSection extends Section {
     private final BubbleListView bubbles = new BubbleListView();
     private final RaidsPane raids = new RaidsPane(this);
     private final Map<View, Filtered> filtered = new EnumMap<>(View.class);
-    private final Map<View, String> drafts = new EnumMap<>(View.class);
+    /** Typed and not sent, by {@link #place}: what was being written to one player never shows up in another chat. */
+    private final Map<String, String> drafts = new java.util.HashMap<>();
     /** Words typed in the search box; shared by every tab. */
     private String query = "";
     private View view = View.GENERAL;
     /** Message area for the Christmas backdrop, or null (Raids, Grupos). */
     private int[] backdrop;
-    /** Tab where "Respondiendo a…" was started, and the bar's place (x, y, w). */
-    private View replyView;
+    /** Place of the "Respondiendo a…" bar (x, y, w). */
     private int barX;
     private int barY;
     private int barW;
@@ -104,22 +104,40 @@ public class ChatSection extends Section {
     private ChatEntry lastClicked;
     private long lastClickAt;
 
-    /** A message of this tab is being answered. */
+    /** The open conversation: the tab, and in Privados also the player. */
+    private String place() {
+        return view == View.PRIVATE ? "PRIVATE:" + target.toLowerCase(java.util.Locale.ROOT) : view.name();
+    }
+
+    /** A message of this conversation is being answered. */
     private boolean replying() {
-        return replyView == view && chatutilities.core.chat.Replies.replyTo() != null;
+        return chatutilities.core.chat.Replies.replyTo(place()) != null;
     }
 
     private void startReply(ChatEntry e) {
-        chatutilities.core.chat.Replies.setReplyTo(e);
-        replyView = view;
+        chatutilities.core.chat.Replies.setReplyTo(place(), e);
         screen.relayout();
         focusPending = true;
     }
 
     private void cancelReply() {
-        chatutilities.core.chat.Replies.setReplyTo(null);
-        replyView = null;
+        chatutilities.core.chat.Replies.setReplyTo(place(), null);
         screen.relayout();
+    }
+
+    /** Deletes a message from this computer's history. */
+    private void deleteMessage(ChatEntry e) {
+        boolean bar = chatutilities.core.chat.Replies.replyTo(place()) == e;
+        ChatUtilitiesCore.LOG.remove(e);
+        chatutilities.core.chat.Replies.forget(e);
+        chatutilities.core.pokemon.PokeShares.remove(e);
+        if (bar) {
+            screen.relayout();
+        }
+    }
+
+    private void openMenu(ChatEntry e, double mx, double my) {
+        openMessageMenu(e, mx, my, view == View.RAIDS || view == View.SERVER ? null : () -> startReply(e), () -> deleteMessage(e));
     }
     /** What the chat section had on screen last frame, so pings skip lines already in view. */
     private static volatile View shownView;
@@ -288,7 +306,7 @@ public class ChatSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.WRITABLE_BOOK);
+        return chatutilities.ui.Art.of("chat");
     }
 
     @Override
@@ -407,10 +425,11 @@ public class ChatSection extends Section {
         picker = null;
         if (replying()) {
             int rw = view == View.PRIVATE ? w - PEERS - 8 : w;
-            replyLines = chatutilities.core.chat.Replies.wrap(tr,
-                    Text.literal(chatutilities.core.chat.Replies.preview(chatutilities.core.chat.Replies.replyTo().body(), 1000)),
-                    rw - 30);
-            replyH = 13 + replyLines.size() * 9;
+            ChatEntry q = chatutilities.core.chat.Replies.replyTo(place());
+            boolean gif = chatutilities.core.pokemon.PokeShares.gifOf(q) != null;
+            replyLines = gif ? List.of() : chatutilities.core.chat.Replies.wrap(tr,
+                    Text.literal(chatutilities.core.chat.Replies.preview(q.body(), 1000)), rw - 30);
+            replyH = gif ? 16 + BubbleListView.QUOTE_GIF_H : 13 + replyLines.size() * 9;
         }
         int bar = replying() ? replyH + 4 : 0;
         if (view == View.PRIVATE) {
@@ -476,9 +495,9 @@ public class ChatSection extends Section {
         if (emoji) {
             emojiButton(ix + iw - 62 - pk - em, y + h - INPUT_H, INPUT_H, () -> input);
         }
-        input.setText(drafts.getOrDefault(view, ""));
-        View v = view;
-        input.setChangedListener(s -> drafts.put(v, s));
+        String where = place();
+        input.setText(drafts.getOrDefault(where, ""));
+        input.setChangedListener(s -> drafts.put(where, s));
         shareBall = null;
         shareChest = null;
         if (poke) {
@@ -486,7 +505,7 @@ public class ChatSection extends Section {
             boolean off = view == View.PRIVATE
                     && Boolean.FALSE.equals(chatutilities.core.friends.ModPresence.of(target));
             UiButton ball = add(new UiButton(ix + iw - 62 - INPUT_H * 2 - 4, y + h - INPUT_H, INPUT_H, INPUT_H, "", UiButton.Style.NORMAL,
-                    this::sharePokemon).icon(chatutilities.core.pokemon.PokeReader.item("cobblemon:poke_ball"))
+                    this::sharePokemon).icon(chatutilities.ui.Art.of("pokemon"))
                     .tooltip(off ? target + " no tiene el mod conectado" : "Compartir un Pokémon"));
             ball.active = !off;
             shareBall = ball;
@@ -562,10 +581,6 @@ public class ChatSection extends Section {
             return;
         }
         nameMenu.close();
-        if (replyView != null && replyView != v) {
-            chatutilities.core.chat.Replies.setReplyTo(null);
-            replyView = null;
-        }
         view = v;
         list().toBottom();
         bubbles.toBottom();
@@ -734,8 +749,7 @@ public class ChatSection extends Section {
         list().toBottom();
         if (answer) {
             // The next own message in the chat carries the quote (only mod users see it).
-            chatutilities.core.chat.Replies.onSend();
-            replyView = null;
+            chatutilities.core.chat.Replies.onSend(place());
             screen.relayout();
         }
     }
@@ -752,11 +766,22 @@ public class ChatSection extends Section {
             status("Ese enlace no es un GIF permitido.", Theme.WARN);
             return false;
         }
+        // Answering with a GIF: the quote goes with it.
+        boolean answer = replying();
+        if (answer) {
+            chatutilities.core.chat.Replies.onSend(place());
+        }
         if (!chatutilities.core.pokemon.PokeShares.sendPrivate(target, card, chatutilities.core.pokemon.PokeShares.GIF_LINE)) {
+            if (answer) {
+                chatutilities.core.chat.Replies.undoSend(place());
+            }
             status("Sin conexi\u00f3n con Amigos. Int\u00e9ntalo en un momento.", Theme.DANGER);
             return false;
         }
         chatutilities.core.gif.GifSaved.sent(chatutilities.core.pokemon.PokeShares.gifUrl(card));
+        if (answer) {
+            screen.relayout();
+        }
         return true;
     }
 
@@ -828,10 +853,14 @@ public class ChatSection extends Section {
 
     /** "Respondiendo a Name" with the quoted text, above the message box, and a ✕ to cancel. */
     private void drawReplyBar(DrawContext c, int mouseX, int mouseY) {
-        ChatEntry q = chatutilities.core.chat.Replies.replyTo();
+        ChatEntry q = chatutilities.core.chat.Replies.replyTo(place());
         Theme.box(c, barX, barY, barW, replyH, Theme.R_SMALL, Theme.withAlpha(Theme.BASE, 0xE0), Theme.BORDER);
         c.fill(barX + 1, barY + 2, barX + 3, barY + replyH - 2, Theme.ACCENT);
         c.drawText(tr, "Respondiendo a " + chatutilities.core.chat.Replies.author(q), barX + 8, barY + 3, Theme.ACCENT, false);
+        String gif = chatutilities.core.pokemon.PokeShares.gifOf(q);
+        if (gif != null) {
+            BubbleListView.drawQuoteGif(c, tr, gif, barX + 8, barY + 13);
+        }
         int ly = barY + 12;
         for (net.minecraft.text.OrderedText line : replyLines) {
             c.drawText(tr, line, barX + 8, ly, Theme.MUTED, false);
@@ -1046,22 +1075,12 @@ public class ChatSection extends Section {
             cancelReply();
             return true;
         }
-        if (button == 1) {
-            ChatEntry gc = view == View.PRIVATE ? bubbles.cardAt(mx, my) : list().cardAt(mx, my);
-            String saved = gc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(gc);
-            if (saved != null) {
-                boolean fav = chatutilities.core.gif.GifSaved.toggleFavourite(saved);
-                status(fav ? "GIF guardado en Favoritos." : "GIF quitado de Favoritos.", Theme.MUTED);
-                return true;
-            }
-        }
         if (button == 0) {
             ChatEntry pc = view == View.PRIVATE ? bubbles.cardAt(mx, my) : list().cardAt(mx, my);
             String gifUrl = pc == null ? null : chatutilities.core.pokemon.PokeShares.gifOf(pc);
             if (gifUrl != null) {
-                // With "Cargar al tocar" the click loads it; otherwise a click on a GIF does nothing.
+                // With "Cargar al tocar" the click loads it; a double click answers it, as in any message.
                 chatutilities.core.gif.Gifs.tap(gifUrl);
-                return true;
             }
             chatutilities.core.pokemon.PokeCard card = pc == null ? null : chatutilities.core.pokemon.PokeShares.of(pc);
             String from = pc == null || pc.fromMe() || pc.type() == chatutilities.core.chat.MessageType.PRIVATE_OUT ? "" : pc.sender();
@@ -1099,7 +1118,7 @@ public class ChatSection extends Section {
             }
             ChatEntry m = list().entryAt(mx, my);
             if (m != null) {
-                openMessageMenu(m, mx, my);
+                openMenu(m, mx, my);
                 return true;
             }
             return false;
@@ -1107,7 +1126,7 @@ public class ChatSection extends Section {
         if (button == 1 && view == View.PRIVATE) {
             ChatEntry m = bubbles.entryAt(mx, my);
             if (m != null) {
-                openMessageMenu(m, mx, my);
+                openMenu(m, mx, my);
                 return true;
             }
         }

@@ -113,6 +113,8 @@ public final class ModConfig {
     public int quickSide = 0;
     /** Quick commands turned off by the player (QuickCommand ids). */
     public java.util.List<String> quickOff = new java.util.ArrayList<>();
+    /** Quick commands the player added: the ones that start turned off (QuickCommand ids). */
+    public java.util.List<String> quickOn = new java.util.ArrayList<>();
     /** Order of the quick commands chosen by dragging them (QuickCommand ids); missing ids go last. */
     public java.util.List<String> quickOrder = new java.util.ArrayList<>();
     /** Order of the panel sections (Section ids) and the ones turned off. */
@@ -155,6 +157,8 @@ public final class ModConfig {
     public int creatorPos = 0;
     /** Events already shown in the "new event" pop-up when the panel opens (each one only once). */
     public java.util.List<Long> seenEvents = new java.util.ArrayList<>();
+    /** Events whose "it is on now" notice this player already got. */
+    public java.util.List<Long> toldEvents = new java.util.ArrayList<>();
     public String soundBreed = "CHIME";
     public int volumeBreed = 60;
     public String soundEgg = "LEVEL";
@@ -481,6 +485,9 @@ public final class ModConfig {
         if (friendOrder == null) {
             friendOrder = new java.util.ArrayList<>();
         }
+        if (quickOn == null) {
+            quickOn = new java.util.ArrayList<>();
+        }
         if (quickOff == null) {
             quickOff = new java.util.ArrayList<>();
         }
@@ -489,6 +496,9 @@ public final class ModConfig {
         }
         if (sectionOrder == null) {
             sectionOrder = new java.util.ArrayList<>();
+        }
+        if (toldEvents == null) {
+            toldEvents = new java.util.ArrayList<>();
         }
         if (seenEvents == null) {
             seenEvents = new java.util.ArrayList<>();

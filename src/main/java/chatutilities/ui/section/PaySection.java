@@ -65,7 +65,7 @@ public class PaySection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.GOLD_INGOT);
+        return chatutilities.ui.Art.of("pagos");
     }
 
     @Override

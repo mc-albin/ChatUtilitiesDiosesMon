@@ -76,6 +76,12 @@ public class UiButton extends ClickableWidget {
         return this;
     }
 
+    /** The mod's pictures go a little smaller on the smallest buttons, to stay inside the frame. */
+    private void drawIcon(DrawContext c, int x, int y) {
+        chatutilities.ui.Art.draw(c, icon, x, y,
+                Math.min(width, height) < 18 ? chatutilities.ui.Art.SMALL : chatutilities.ui.Art.SIZE);
+    }
+
     private boolean drawHead(DrawContext c, int x, int y) {
         String n = head == null ? null : head.get();
         if (n == null || n.isEmpty()) {
@@ -155,9 +161,9 @@ public class UiButton extends ClickableWidget {
                 c.setShaderColor(0.55f, 0.55f, 0.55f, 1f);
             }
             if (text.isEmpty()) {
-                c.drawItem(icon, getX() + (width - 16) / 2, getY() + (height - 16) / 2);
+                drawIcon(c, getX() + (width - 16) / 2, getY() + (height - 16) / 2);
             } else {
-                c.drawItem(icon, getX() + 4, getY() + (height - 16) / 2);
+                drawIcon(c, getX() + 4, getY() + (height - 16) / 2);
             }
             c.setShaderColor(1f, 1f, 1f, 1f);
             if (!text.isEmpty()) {
@@ -215,7 +221,7 @@ public class UiButton extends ClickableWidget {
                 if (!active || dimmed) {
                     c.setShaderColor(0.45f, 0.45f, 0.45f, 1f);
                 }
-                c.drawItem(icon, cx, y + (height - 16) / 2);
+                drawIcon(c, cx, y + (height - 16) / 2);
                 c.setShaderColor(1f, 1f, 1f, 1f);
                 cx += 20;
             }
@@ -243,20 +249,25 @@ public class UiButton extends ClickableWidget {
             if (!active) {
                 c.setShaderColor(0.45f, 0.45f, 0.45f, 1f);
             }
-            c.drawItem(icon, x + (width - 16) / 2, y + (height - 16) / 2);
+            drawIcon(c, x + (width - 16) / 2, y + (height - 16) / 2);
             c.setShaderColor(1f, 1f, 1f, 1f);
             return;
         }
         if (hasIcon) {
             if (style == Style.QUICK) {
-                c.drawItem(icon, x + (width - 16) / 2, y + 5);
+                drawIcon(c, x + (width - 16) / 2, y + 5);
             } else {
-                c.drawItem(icon, x + (style == Style.TAB ? 8 : 4), y + (height - 16) / 2);
+                drawIcon(c, x + (style == Style.TAB ? 8 : 4), y + (height - 16) / 2);
                 textX = x + (style == Style.TAB ? 28 : 23);
                 available = width - (textX - x) - 4;
             }
         }
         String whole = getMessage().getString();
+        if (whole.equals("↻")) {
+            chatutilities.ui.Icons.refresh(c, x + (width - chatutilities.ui.Icons.REFRESH_SIZE) / 2,
+                    y + (height - chatutilities.ui.Icons.REFRESH_SIZE) / 2, color);
+            return;
+        }
         // Short words on small buttons ("GIF") may use the padding too.
         String label = !hasIcon && tr.getWidth(whole) <= width - 3 ? whole : tr.trimToWidth(whole, Math.max(0, available));
         int ty = style == Style.QUICK && hasIcon ? y + height - 13 : y + (height - 8) / 2;

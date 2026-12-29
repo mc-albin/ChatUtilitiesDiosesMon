@@ -104,7 +104,7 @@ public class TradeSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.EMERALD);
+        return chatutilities.ui.Art.of("comercio");
     }
 
     @Override

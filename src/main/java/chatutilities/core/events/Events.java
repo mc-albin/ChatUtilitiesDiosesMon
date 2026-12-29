@@ -19,7 +19,7 @@ import java.util.Set;
 public final class Events {
     /** status: 0 waiting for review, 1 approved, 2 rejected. */
     public record Event(long id, String by, long at, int status, int interested, boolean mine, boolean own,
-                        String title, String desc, String link, String img, List<String> links) {
+                        String title, String desc, String link, String img, List<String> links, long deleted) {
         /** Channels of the event: the list, or the single link of events made by older mods. */
         public List<String> channels() {
             return !links.isEmpty() ? links : link.isEmpty() ? List.of() : List.of(link);
@@ -33,11 +33,17 @@ public final class Events {
     private static volatile List<Event> list = List.of();
     private static volatile List<Event> own = List.of();
     private static volatile List<Event> pending = List.of();
+    /** Deleted in the last days, that this player may bring back. */
+    private static volatile List<Event> trash = List.of();
     private static volatile boolean admin;
     private static volatile long version;
     private static volatile long askedAt;
     private static final Set<Long> reminded = new HashSet<>();
-    private static final Set<Long> started = new HashSet<>();
+    /** How long a deleted event waits in the trash (the friends server decides; this is only for the text). */
+    public static final int TRASH_DAYS = 7;
+    /** Between two event notices, so the second does not take the first off the screen. */
+    private static final long NOTICE_GAP_MS = 12_000L;
+    private static long noticeAt;
 
     private Events() {
     }
@@ -52,6 +58,10 @@ public final class Events {
 
     public static List<Event> pending() {
         return pending;
+    }
+
+    public static List<Event> trash() {
+        return trash;
     }
 
     public static boolean admin() {
@@ -111,6 +121,13 @@ public final class Events {
         return send("event.del", o);
     }
 
+    /** Takes an event out of the trash, with everyone who was interested in it. */
+    public static boolean restore(long id) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", id);
+        return send("event.restore", o);
+    }
+
     public static boolean interest(long id, boolean on) {
         JsonObject o = new JsonObject();
         o.addProperty("id", id);
@@ -130,6 +147,7 @@ public final class Events {
         list = parse(m.get("list"));
         own = parse(m.get("mine"));
         pending = parse(m.get("pending"));
+        trash = parse(m.get("trash"));
         admin = m.has("admin") && m.get("admin").getAsBoolean();
         loadedAt = System.currentTimeMillis();
         version++;
@@ -141,24 +159,64 @@ public final class Events {
         refresh();
     }
 
+    /** An approved event was deleted or brought back: the list is asked again. */
+    public static void onChanged() {
+        askedAt = 0;
+        refresh();
+    }
+
     public static void onPending(String by, String title) {
         Notices.push(Notices.Kind.EVENT, "EVENTO POR REVISAR", title + " · por " + by);
         askedAt = 0;
         refresh();
     }
 
-    /** Every second: notices 10 minutes before and when an event you marked starts (only for "Me interesa"). */
+    enum Say { NOTHING, SOON, LIVE }
+
+    /**
+     * What to say about an event now: everyone is told once that it is on, at any moment while it
+     * lasts; the reminder 10 minutes before is only for "Me interesa".
+     */
+    static Say say(Event e, long now, boolean reminded, boolean told) {
+        if (e.status() != 1 || e.deleted() > 0) {
+            return Say.NOTHING;
+        }
+        if (e.live(now)) {
+            return told ? Say.NOTHING : Say.LIVE;
+        }
+        return e.mine() && !reminded && e.at() > now && e.at() - now <= 10 * 60_000L ? Say.SOON : Say.NOTHING;
+    }
+
+    /** Every tick: event notices, held until the player can see them (not in a lobby, no menu open). */
     public static void tick(long now) {
+        if (list.isEmpty() || now - noticeAt < NOTICE_GAP_MS) {
+            return;
+        }
+        var mc = net.minecraft.client.MinecraftClient.getInstance();
+        if (mc.player == null || mc.currentScreen != null || chatutilities.core.info.Place.quiet()) {
+            return;
+        }
+        var cfg = chatutilities.core.config.ModConfig.get();
         for (Event e : list) {
-            if (!e.mine() || e.status() != 1) {
+            Say say = say(e, now, reminded.contains(e.id()), cfg.toldEvents.contains(e.id()));
+            if (say == Say.NOTHING) {
                 continue;
             }
-            if (e.at() <= now && now - e.at() < 5 * 60_000L && started.add(e.id())) {
+            noticeAt = now;
+            if (say == Say.SOON) {
                 reminded.add(e.id());
-                Notices.push(Notices.Kind.EVENT, "EMPIEZA AHORA", e.title() + " · " + e.by());
-            } else if (e.at() - now <= 10 * 60_000L && e.at() > now && reminded.add(e.id())) {
-                Notices.push(Notices.Kind.EVENT, "EVENTO EN 10 MINUTOS", e.title() + " · " + e.by());
+                Notices.push(Notices.Kind.EVENT, "EVENTO EN " + Math.max(1, (e.at() - now + 59_999L) / 60_000L) + " MIN",
+                        e.title() + " · por " + e.by());
+            } else {
+                cfg.toldEvents.add(e.id());
+                while (cfg.toldEvents.size() > 200) {
+                    cfg.toldEvents.remove(0);
+                }
+                chatutilities.core.config.ModConfig.save();
+                Notices.push(Notices.Kind.EVENT, now - e.at() < 5 * 60_000L ? "EMPIEZA AHORA" : "EVENTO EN VIVO",
+                        e.title() + " · por " + e.by());
             }
+            return;
         }
     }
 
@@ -174,7 +232,7 @@ public final class Events {
             JsonObject o = x.getAsJsonObject();
             out.add(new Event(num(o, "id"), str(o, "by"), num(o, "at"), (int) num(o, "st"), (int) num(o, "n"),
                     o.has("i") && o.get("i").getAsBoolean(), o.has("own") && o.get("own").getAsBoolean(),
-                    str(o, "title"), str(o, "desc"), str(o, "link"), str(o, "img"), strs(o, "links")));
+                    str(o, "title"), str(o, "desc"), str(o, "link"), str(o, "img"), strs(o, "links"), num(o, "del")));
         }
         return List.copyOf(out);
     }

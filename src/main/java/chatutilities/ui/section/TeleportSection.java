@@ -62,7 +62,7 @@ public class TeleportSection extends Section {
 
     @Override
     public ItemStack icon() {
-        return new ItemStack(Items.ENDER_PEARL);
+        return chatutilities.ui.Art.of("tp");
     }
 
     @Override
